@@ -1,0 +1,30 @@
+# efrontier v0.2: assets described in free text are identified by the LLM on first use
+#
+# Needs ANTHROPIC_API_KEY or OPENROUTER_API_KEY in the environment (or --llm-key-prompt).
+# Each new asset is shown for confirmation (or accepted with --yes when its confidence is at
+# least llm.min_confidence) and then stored in the registry, so later runs do not call the LLM.
+name: llm_assets
+assets:
+  - SPY
+  - AGG
+  - Emaar Properties                       # free text: resolved by the LLM
+  - query: "Arbitrum token"
+    key: ARB                               # preferred key for the new asset
+  - binance:ETHUSDT                        # explicit provider:symbol, no LLM needed
+risk_free_rate: 0.04
+period:
+  lookback_years: 3
+estimation:
+  frequency: weekly
+  covariance: ledoit_wolf
+constraints:
+  default_bounds: [0, 0.4]
+llm:
+  provider: auto            # from the key prefix: sk-ant- (Claude) or sk-or- (OpenRouter)
+  model: null               # default claude-sonnet-5-5, or anthropic/claude-sonnet-5.5 on OpenRouter
+  auto_accept: false
+  min_confidence: 0.7
+data:
+  base_currency: USD        # Emaar trades in AED; prices are converted with AEDUSD=X
+output:
+  dir: runs

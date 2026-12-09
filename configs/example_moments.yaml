@@ -1,0 +1,21 @@
+# efrontier v0.2: frontier from your own capital-market assumptions (no market data needed)
+name: assumptions
+moments:
+  assets: [Bonds, Equities, Real_estate, Gold, Crypto]
+  expected_returns: [0.035, 0.075, 0.065, 0.045, 0.15]   # annualised
+  volatilities:     [0.06, 0.16, 0.18, 0.15, 0.60]       # annualised
+  correlation:
+    - [1.00, 0.10, 0.20, 0.25, 0.05]
+    - [0.10, 1.00, 0.65, 0.05, 0.35]
+    - [0.20, 0.65, 1.00, 0.10, 0.25]
+    - [0.25, 0.05, 0.10, 1.00, 0.15]
+    - [0.05, 0.35, 0.25, 0.15, 1.00]
+risk_free_rate: 0.03
+constraints:
+  short_selling: false
+  default_bounds: [0, 0.5]
+frontier:
+  points: 120
+  compare_unconstrained: true
+output:
+  dir: runs

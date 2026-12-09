@@ -1,0 +1,497 @@
+"""Command-line interface: ``efrontier <command>``.
+
+    efrontier frontier SPY AGG GLD BTC --rf 0.04          quick frontier for a list of assets
+    efrontier run configs/example.yaml                    full run from a config file
+    efrontier assets import MYFUND my_fund.csv            add your own price or return series
+    efrontier assets template --values returns_pct        print a CSV template to fill in
+    efrontier assets add "Emaar Properties"               resolve a new asset with the LLM
+    efrontier assets add-manual KEY --provider yahoo --symbol ...   a known market symbol
+    efrontier assets list | show KEY | remove KEY | export | import-bundle FILE
+    efrontier fetch yahoo:AAPL                            check that a source returns prices
+    efrontier serve                                       REST API (needs efrontier[api])
+    efrontier web                                         Streamlit app (needs efrontier[web])
+
+LLM keys are read from ANTHROPIC_API_KEY, OPENROUTER_API_KEY or EFRONTIER_LLM_API_KEY, from
+``--llm-key-prompt`` (typed, not echoed) or from ``--llm-key`` (which shell history keeps).
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import os
+import subprocess
+import sys
+from datetime import date
+from pathlib import Path
+
+from . import __version__
+from .errors import EfrontierError, UnconfirmedAssetError
+
+EXAMPLE_CONFIG = """\
+# efrontier v{version} example configuration
+name: example
+assets:                       # registry keys, aliases, provider:symbol, or free text (resolved by the LLM)
+  - SPY
+  - AGG
+  - GLD
+  - BTC
+  - yahoo:EFA
+risk_free_rate: 0.04          # annualised; enables the tangency portfolio and the capital market line
+period:
+  lookback_years: 5           # or start: 2020-01-01 and end: 2025-12-31
+estimation:
+  frequency: weekly           # daily | weekly | monthly | quarterly | auto (coarsest frequency among the assets)
+  mean: historical            # historical | ewma
+  covariance: ledoit_wolf     # sample | ledoit_wolf | ewma
+  # expected_returns: {{SPY: 0.07}}   # optional annualised overrides
+constraints:
+  short_selling: false        # long-only by default
+  # default_bounds: [0, 0.4]  # per-asset caps
+  # bounds: {{BTC: [0, 0.1]}}
+  # groups: [{{name: crypto, assets: [BTC], max: 0.1}}]
+frontier:
+  points: 100
+  compare_unconstrained: true # overlay the frontier with short selling allowed
+analysis:
+  reference_portfolios: [equal_weight, inverse_volatility, risk_parity, max_diversification]
+  # custom_portfolios:        # your own allocations, compared with the frontier
+  #   My 60/40: {{SPY: 0.6, AGG: 0.4}}
+plot:
+  color_cloud_by_sharpe: false
+  log_growth: true            # growth chart on a log scale
+llm:
+  provider: auto              # auto | anthropic | openrouter (key from the environment)
+  auto_accept: false          # ask before adding LLM-resolved assets
+data:
+  base_currency: USD
+output:
+  dir: runs
+"""
+
+
+def _err(msg: str) -> None:
+    print(msg, file=sys.stderr)
+
+
+def _progress(msg: str) -> None:
+    print(f"  {msg}", file=sys.stderr)
+
+
+def _confirm_interactive(resolution) -> bool:
+    _err("\nNew asset proposed by the LLM:\n" + resolution.describe())
+    if not sys.stdin.isatty():
+        return False
+    answer = input("Add this asset to the registry? [y/N] ").strip().lower()
+    return answer in ("y", "yes")
+
+
+def _llm_key(args) -> str | None:
+    if getattr(args, "llm_key_prompt", False):
+        return getpass.getpass("LLM API key (Anthropic sk-ant-... or OpenRouter sk-or-...): ").strip() or None
+    return getattr(args, "llm_key", None)
+
+
+def _workspace(args):
+    from .pipeline import Workspace
+
+    return Workspace(args.home, base_dir=getattr(args, "base_dir", None))
+
+
+def _print_summary(result) -> None:
+    f, inputs = result.frontier, result.inputs
+    print(f"\nEfficient frontier: {result.config.name}  ({f.engine} engine, {len(f.efficient)} points)")
+    print(f"{'asset':<12}{'exp. return':>13}{'volatility':>12}  source")
+    for i, a in enumerate(inputs.assets):
+        src = next((x.spec.source_ref for x in result.assets if x.spec.key == a), "direct input")
+        print(f"{a:<12}{inputs.mu[i]:>13.2%}{inputs.vol[i]:>12.2%}  {src}")
+    rows = [("GMV", f.gmv)] + ([("Max Sharpe", f.tangency)] if f.tangency else [])
+    for label, p in rows:
+        top = sorted(zip(inputs.assets, p.weights), key=lambda t: -abs(t[1]))
+        weights = ", ".join(f"{k} {w:.1%}" for k, w in top if abs(w) >= 0.0005)
+        sharpe = f", Sharpe {p.sharpe:.2f}" if p.sharpe is not None else ""
+        print(f"\n{label}: return {p.expected_return:.2%}, volatility {p.volatility:.2%}{sharpe}\n  {weights}")
+    others = [(k, p) for k, p in result.key_portfolios().items() if k not in ("Min variance (GMV)", "Max Sharpe")]
+    if others:
+        print(f"\n{'portfolio':<24}{'return':>9}{'volatility':>12}{'Sharpe':>8}")
+        for label, p in others:
+            sharpe = f"{p.sharpe:.2f}" if p.sharpe is not None else "n/a"
+            print(f"{label[:23]:<24}{p.expected_return:>9.2%}{p.volatility:>12.2%}{sharpe:>8}")
+    if result.warnings:
+        print("\nWarnings:")
+        for w in result.warnings:
+            print(f"  ! {w}")
+    if result.outputs:
+        print("\nOutputs:")
+        for k, p in result.outputs.items():
+            print(f"  {k:<16} {p}")
+
+
+def _apply_llm_overrides(config, args):
+    llm = config.llm
+    if getattr(args, "llm_provider", None):
+        llm = llm.model_copy(update={"provider": args.llm_provider})
+    if getattr(args, "llm_model", None):
+        llm = llm.model_copy(update={"model": args.llm_model})
+    if getattr(args, "yes", False):
+        llm = llm.model_copy(update={"auto_accept": True})
+    return config.model_copy(update={"llm": llm})
+
+
+def _execute(config, args, base_dir: Path | None) -> int:
+    from .pipeline import run
+
+    if getattr(args, "refresh", False):
+        config = config.model_copy(update={"data": config.data.model_copy(update={"refresh": True})})
+    if getattr(args, "no_png", False) or getattr(args, "no_html", False):
+        plot = config.plot.model_copy(update={"png": not args.no_png, "html": not args.no_html})
+        config = config.model_copy(update={"plot": plot})
+    config = _apply_llm_overrides(config, args)
+    args.base_dir = base_dir
+    try:
+        result = run(
+            config,
+            workspace=_workspace(args),
+            llm_key=_llm_key(args),
+            confirm=_confirm_interactive,
+            progress=_progress,
+            out_dir=args.out,
+            base_dir=base_dir,
+        )
+    except UnconfirmedAssetError as exc:
+        _err(f"error: {exc}. Re-run interactively, or with --yes to accept proposals at or above "
+             f"llm.min_confidence ({config.llm.min_confidence}).")
+        return 1
+    if getattr(args, "json", False):
+        print(json.dumps(result.report(), indent=2))
+    else:
+        _print_summary(result)
+    return 0
+
+
+# --------------------------------------------------------------------------- commands
+
+
+def cmd_run(args) -> int:
+    from .config import load_config
+
+    config, folder = load_config(args.config)
+    return _execute(config, args, folder)
+
+
+def cmd_frontier(args) -> int:
+    from .config import parse_config
+
+    raw: dict = {
+        "name": args.name,
+        "assets": list(args.assets),
+        "risk_free_rate": args.rf,
+        "period": {k: v for k, v in {"start": args.start, "end": args.end, "lookback_years": args.years}.items() if v is not None},
+        "estimation": {"frequency": args.frequency, "covariance": args.covariance, "mean": args.mean},
+        "constraints": {"short_selling": args.short},
+        "frontier": {"points": args.points, "compare_unconstrained": args.compare},
+        "data": {"base_currency": None if args.currency.lower() == "none" else args.currency},
+    }
+    if args.max_weight is not None:
+        raw["constraints"]["default_bounds"] = [-args.max_weight if args.short else 0.0, args.max_weight]
+    if args.out is None:
+        args.out = "runs"
+    return _execute(parse_config(raw), args, Path.cwd())
+
+
+def cmd_assets(args) -> int:
+    from .assets import AssetSpec
+
+    ws = _workspace(args)
+    reg = ws.registry
+    if args.assets_cmd == "list":
+        entries = reg.entries(include_builtin=not args.user_only)
+        if args.json:
+            print(json.dumps([e.model_dump(mode="json", exclude_none=True) for e in entries], indent=2))
+            return 0
+        print(f"{'key':<12}{'source':<26}{'class':<10}{'origin':<9}name")
+        for e in entries:
+            print(f"{e.key:<12}{e.source_ref:<26}{e.asset_class:<10}{e.origin:<9}{e.name}")
+        print(f"\nregistry file: {reg.path}")
+        return 0
+    if args.assets_cmd == "show":
+        spec = reg.get(args.key)
+        if spec is None:
+            _err(f"no asset '{args.key}' in the registry")
+            return 1
+        print(json.dumps(spec.model_dump(mode="json", exclude_none=True), indent=2))
+        return 0
+    if args.assets_cmd == "remove":
+        if ws.remove_asset(args.key):
+            print(f"removed {args.key}")
+            return 0
+        _err(f"no asset '{args.key}' among your entries")
+        return 1
+    if args.assets_cmd == "import":
+        path = Path(args.file).expanduser()
+        if not path.is_file():
+            _err(f"file not found: {path}")
+            return 1
+        dayfirst = True if args.day_first else (False if args.month_first else None)
+        spec, parsed = ws.add_manual_asset(
+            args.key, path, name=args.name, filename=path.name, kind=args.values, currency=args.currency,
+            asset_class=args.asset_class, date_column=args.date_column, value_column=args.value_column,
+            dayfirst=dayfirst, sheet=args.sheet, aliases=args.alias or [], overwrite=args.overwrite,
+        )
+        print(f"added {spec.key} ({spec.name}) from {path.name}")
+        print(parsed.summary_text())
+        for w in parsed.warnings:
+            print(f"  note: {w}")
+        if spec.currency is None:
+            print("  note: no currency given; the series is used as it is, without conversion")
+        return 0
+    if args.assets_cmd == "template":
+        from .data.manual import template_csv
+
+        print(template_csv(args.values), end="")
+        return 0
+    if args.assets_cmd == "export":
+        bundle = ws.export_bundle(args.keys or None)
+        text = json.dumps(bundle, indent=2)
+        if args.out:
+            out = Path(args.out).expanduser()
+            out.write_text(text + "\n", encoding="utf-8")
+            print(f"exported {len(bundle['assets'])} assets to {out}")
+        else:
+            print(text)
+        return 0
+    if args.assets_cmd == "import-bundle":
+        path = Path(args.file).expanduser()
+        if not path.is_file():
+            _err(f"file not found: {path}")
+            return 1
+        keys = ws.import_bundle(path.read_text(encoding="utf-8"), overwrite=args.overwrite)
+        print(f"imported {len(keys)} assets: {', '.join(keys) or '(none)'}")
+        return 0
+    if args.assets_cmd == "add-manual":
+        spec = AssetSpec(
+            key=args.key, name=args.name or args.symbol, provider=args.provider, symbol=args.symbol,
+            asset_class=args.asset_class, currency=args.currency, aliases=args.alias or [], origin="user",
+        )
+        if not args.no_check:
+            series = ws.cache.get(ws.source(spec.provider), spec.symbol)
+            s = series.summary()
+            print(f"checked {spec.source_ref}: {s['observations']} prices, {s['first_date']} to {s['last_date']}, "
+                  f"currency {series.currency}")
+            if spec.currency is None and series.currency:
+                spec = spec.model_copy(update={"currency": series.currency})
+        stored = reg.add(spec, overwrite=args.overwrite)
+        print(f"added {stored.key} = {stored.source_ref}")
+        return 0
+    if args.assets_cmd == "add":
+        from .llm.providers import make_provider
+
+        llm = make_provider(args.llm_provider or "auto", _llm_key(args), args.llm_model)
+        _progress(f"resolving '{args.query}' with {llm.name}/{llm.model} ...")
+        resolution = ws.resolver(llm).resolve(args.query, key_hint=args.key)
+        if args.yes:
+            _err(resolution.describe())
+            ok = True
+        else:
+            ok = _confirm_interactive(resolution)
+        if not ok:
+            _err("not added (use --yes to accept without asking)")
+            return 1
+        stored = reg.add(resolution.spec, overwrite=args.overwrite)
+        print(f"added {stored.key} = {stored.source_ref}")
+        u = resolution.usage
+        _progress(f"LLM usage: {u.get('requests')} requests, {u.get('input_tokens')} input and "
+                  f"{u.get('output_tokens')} output tokens")
+        return 0
+    return 2
+
+
+def cmd_fetch(args) -> int:
+    from .assets import parse_reference
+
+    ws = _workspace(args)
+    ref = parse_reference(args.ref)
+    spec = ref.spec if ref.kind == "explicit" else ws.registry.get(str(ref.text))
+    if spec is None:
+        _err(f"'{args.ref}' is not in the registry; use provider:symbol, for example yahoo:AAPL")
+        return 1
+    series = ws.cache.get(ws.source(spec.provider), spec.symbol, args.start, args.end, refresh=args.refresh)
+    print(json.dumps({"asset": spec.key, "source": spec.source_ref, **series.summary(),
+                      "metadata": {k: v for k, v in series.meta.items() if k != "from_cache"}}, indent=2, default=str))
+    return 0
+
+
+def cmd_serve(args) -> int:
+    try:
+        import uvicorn
+    except ImportError:
+        _err("the REST service needs extra packages: pip install 'efrontier[api]'")
+        return 1
+    if args.home:
+        os.environ["EFRONTIER_HOME"] = str(Path(args.home).expanduser().resolve())
+    uvicorn.run("efrontier.service:app", host=args.host, port=args.port, log_level="info")
+    return 0
+
+
+def cmd_web(args) -> int:
+    try:
+        import streamlit  # noqa: F401
+    except ImportError:
+        _err("the web app needs extra packages: pip install 'efrontier[web]'")
+        return 1
+    env = dict(os.environ)
+    if args.home:
+        env["EFRONTIER_HOME"] = str(Path(args.home).expanduser().resolve())
+    env.setdefault("EFRONTIER_APP_MODE", "local")  # your own machine: registry and data persist in EFRONTIER_HOME
+    app = Path(__file__).parent / "webapp" / "app.py"
+    cmd = [sys.executable, "-m", "streamlit", "run", str(app), "--server.port", str(args.port),
+           "--server.address", args.host, "--browser.gatherUsageStats", "false"]
+    return subprocess.call(cmd, env=env)
+
+
+def cmd_example(args) -> int:
+    print(EXAMPLE_CONFIG.format(version=__version__), end="")
+    return 0
+
+
+# --------------------------------------------------------------------------- parser
+
+
+def _add_llm_args(p: argparse.ArgumentParser) -> None:
+    g = p.add_argument_group("LLM (for assets not in the registry)")
+    g.add_argument("--llm-provider", choices=["auto", "anthropic", "openrouter"])
+    g.add_argument("--llm-model", help="for example claude-sonnet-5-5, or anthropic/claude-sonnet-5.5 on OpenRouter")
+    g.add_argument("--llm-key", help="API key (prefer an environment variable: shell history keeps this)")
+    g.add_argument("--llm-key-prompt", action="store_true", help="type the API key without echo")
+    g.add_argument("--yes", "-y", action="store_true", help="accept LLM proposals at or above the confidence threshold")
+
+
+def _add_output_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--out", help="output folder (default: output.dir of the config, or ./runs)")
+    p.add_argument("--refresh", action="store_true", help="ignore the price cache")
+    p.add_argument("--no-png", action="store_true", help="skip PNG charts")
+    p.add_argument("--no-html", action="store_true", help="skip the HTML report")
+    p.add_argument("--json", action="store_true", help="print the JSON report instead of a summary")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="efrontier", description="Efficient frontier infrastructure")
+    parser.add_argument("--version", action="version", version=f"efrontier {__version__}")
+    parser.add_argument("--home", help="folder for the asset registry and price cache (default: $EFRONTIER_HOME or ./.efrontier)")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("run", help="run a YAML or JSON configuration")
+    p.add_argument("config")
+    _add_output_args(p)
+    _add_llm_args(p)
+    p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("frontier", help="quick frontier for a list of assets, without a config file")
+    p.add_argument("assets", nargs="+", help="registry keys, aliases, provider:symbol or free text")
+    p.add_argument("--name", default="frontier")
+    p.add_argument("--rf", type=float, default=None, help="annualised risk-free rate, for example 0.04")
+    p.add_argument("--start", type=date.fromisoformat)
+    p.add_argument("--end", type=date.fromisoformat)
+    p.add_argument("--years", type=float, help="lookback in years when --start is not given (default 5)")
+    p.add_argument("--frequency", choices=["auto", "daily", "weekly", "monthly", "quarterly"], default="daily",
+                   help="return frequency; auto picks the coarsest among the assets (for monthly data of your own)")
+    p.add_argument("--mean", choices=["historical", "ewma"], default="historical")
+    p.add_argument("--covariance", choices=["sample", "ledoit_wolf", "ewma"], default="sample")
+    p.add_argument("--short", action="store_true", help="allow short selling (closed-form frontier if no caps)")
+    p.add_argument("--max-weight", type=float, help="cap on each asset's weight")
+    p.add_argument("--points", type=int, default=100)
+    p.add_argument("--compare", action="store_true", help="overlay the unconstrained frontier")
+    p.add_argument("--currency", default="USD", help="base currency, or 'none' to skip conversion")
+    _add_output_args(p)
+    _add_llm_args(p)
+    p.set_defaults(func=cmd_frontier)
+
+    p = sub.add_parser("assets", help="manage the asset registry")
+    asub = p.add_subparsers(dest="assets_cmd", required=True)
+    a = asub.add_parser("list")
+    a.add_argument("--json", action="store_true")
+    a.add_argument("--user-only", action="store_true")
+    a = asub.add_parser("show")
+    a.add_argument("key")
+    a = asub.add_parser("remove", help="remove one of your assets (and its imported data)")
+    a.add_argument("key")
+    a = asub.add_parser("import", help="add your own price or return series from a CSV or Excel file")
+    a.add_argument("key", help="short key to use in configs, for example MYFUND")
+    a.add_argument("file", help="CSV, TSV, TXT or Excel (.xlsx) file with a date column and a value column")
+    a.add_argument("--name", help="display name")
+    a.add_argument("--values", choices=["prices", "returns_pct", "returns"], default="prices",
+                   help="prices or index levels (default), returns in percent, or returns as decimals")
+    a.add_argument("--currency", help="ISO code such as USD or EUR; converted to the base currency in runs")
+    a.add_argument("--class", dest="asset_class", default="other",
+                   choices=["equity", "etf", "index", "fund", "bond", "commodity", "fx", "crypto", "real_estate", "other"])
+    a.add_argument("--date-column", help="name of the date column (detected when omitted)")
+    a.add_argument("--value-column", help="name of the value column (detected when omitted)")
+    order = a.add_mutually_exclusive_group()
+    order.add_argument("--day-first", action="store_true", help="dates such as 03/04/2024 mean 3 April")
+    order.add_argument("--month-first", action="store_true", help="dates such as 03/04/2024 mean 4 March")
+    a.add_argument("--sheet", help="Excel sheet name or index (default: the first sheet)")
+    a.add_argument("--alias", action="append", help="another name that should find this asset")
+    a.add_argument("--overwrite", action="store_true", help="replace an existing asset with this key")
+    a = asub.add_parser("template", help="print a CSV template for your own data")
+    a.add_argument("--values", choices=["prices", "returns_pct", "returns"], default="prices")
+    a = asub.add_parser("export", help="export your assets (and imported data) as one JSON bundle")
+    a.add_argument("keys", nargs="*", help="keys to export (default: all of your assets)")
+    a.add_argument("--out", help="file to write (default: print to the terminal)")
+    a = asub.add_parser("import-bundle", help="add the assets from an exported bundle")
+    a.add_argument("file")
+    a.add_argument("--overwrite", action="store_true")
+    a = asub.add_parser("add", help="identify a new asset with the LLM and add it")
+    a.add_argument("query", help="free text: a name, ticker or description")
+    a.add_argument("--key", help="preferred asset key")
+    a.add_argument("--overwrite", action="store_true")
+    _add_llm_args(a)
+    a = asub.add_parser("add-manual", help="add an asset with a known provider and symbol")
+    a.add_argument("key")
+    a.add_argument("--provider", required=True, choices=["yahoo", "coingecko", "binance", "csv"])
+    a.add_argument("--symbol", required=True)
+    a.add_argument("--name")
+    a.add_argument("--currency")
+    a.add_argument("--class", dest="asset_class", default="other",
+                   choices=["equity", "etf", "index", "fund", "bond", "commodity", "fx", "crypto", "real_estate", "other"])
+    a.add_argument("--alias", action="append")
+    a.add_argument("--overwrite", action="store_true")
+    a.add_argument("--no-check", action="store_true", help="do not fetch prices to check the symbol")
+    p.set_defaults(func=cmd_assets)
+
+    p = sub.add_parser("fetch", help="fetch prices for one asset and print a summary")
+    p.add_argument("ref", help="registry key or provider:symbol")
+    p.add_argument("--start", type=date.fromisoformat)
+    p.add_argument("--end", type=date.fromisoformat)
+    p.add_argument("--refresh", action="store_true")
+    p.set_defaults(func=cmd_fetch)
+
+    p = sub.add_parser("serve", help="start the REST API (FastAPI)")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("web", help="start the web app (Streamlit)")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8501)
+    p.set_defaults(func=cmd_web)
+
+    p = sub.add_parser("example", help="print an example configuration")
+    p.set_defaults(func=cmd_example)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return int(args.func(args) or 0)
+    except EfrontierError as exc:
+        _err(f"error: {exc}")
+        return 1
+    except KeyboardInterrupt:
+        _err("interrupted")
+        return 130
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

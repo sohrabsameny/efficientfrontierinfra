@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "efrontier"
+version = "0.2"
+description = "Efficient frontier infrastructure: market data, estimation, mean-variance optimisation and charts, with LLM-assisted asset onboarding."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "scipy>=1.10",
+    "cvxpy>=1.4",
+    "matplotlib>=3.7",
+    "plotly>=5.18",
+    "pyyaml>=6.0",
+    "pydantic>=2.5",
+    "requests>=2.31",
+    "yfinance>=0.2.54",
+    "openpyxl>=3.1",
+    "defusedxml>=0.7",          # openpyxl uses it to refuse XML bombs in uploaded workbooks
+]
+
+[project.optional-dependencies]
+api = ["fastapi>=0.110", "uvicorn>=0.27"]
+web = ["streamlit>=1.65"]
+dev = ["pytest>=7.4", "httpx>=0.25"]
+all = ["efrontier[api,web]"]
+
+[project.scripts]
+efrontier = "efrontier.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/efrontier"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "live: calls external market-data APIs; runs only when EFRONTIER_LIVE_TESTS=1",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:yfinance.*",
+    "ignore:Using `httpx` with `starlette.testclient`",
+    "ignore:The 'generic' unit for NumPy timedelta is deprecated:DeprecationWarning:pandas.*",
+]

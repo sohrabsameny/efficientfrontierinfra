@@ -1,0 +1,23 @@
+# efrontier v0.2: market assets together with a fund of your own (a synthetic monthly NAV file)
+name: own_data_mix
+assets:
+  - SPY
+  - AGG
+  - GLD
+  # Your own prices straight from a CSV file (relative to this config's folder). For returns,
+  # decimal commas or Excel, import the file instead: efrontier assets import MYFUND <file>
+  - {key: MYFUND, name: Synthetic fund, provider: csv, symbol: ../examples/own_data/synthetic_fund_nav_monthly.csv, currency: USD}
+risk_free_rate: 0.04
+period:
+  lookback_years: 6
+estimation:
+  frequency: auto            # the fund is monthly, so every asset is measured monthly
+  covariance: ledoit_wolf
+constraints:
+  bounds:
+    MYFUND: [0, 0.30]        # at most 30% in the fund
+analysis:
+  custom_portfolios:
+    Current mix: {SPY: 0.5, AGG: 0.3, MYFUND: 0.2}
+output:
+  dir: runs

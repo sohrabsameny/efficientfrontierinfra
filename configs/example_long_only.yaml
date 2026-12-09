@@ -1,0 +1,33 @@
+# efrontier v0.2: a diversified long-only portfolio from market data
+name: long_only_mix
+assets:
+  - SPY              # US equities (built-in registry key)
+  - EFA              # developed markets ex-US
+  - EEM              # emerging markets
+  - AGG              # US aggregate bonds
+  - gold             # alias of GLD in the built-in registry
+  - BTC              # Bitcoin, Yahoo BTC-USD
+risk_free_rate: 0.04
+period:
+  lookback_years: 5
+estimation:
+  frequency: weekly          # weekly returns reduce the bias from crypto trading at weekends
+  mean: historical
+  covariance: ledoit_wolf
+constraints:
+  short_selling: false
+  bounds:
+    BTC: [0, 0.10]           # at most 10% in Bitcoin
+  groups:
+    - name: equities
+      assets: [SPY, EFA, EEM]
+      max: 0.70
+frontier:
+  points: 100
+  compare_unconstrained: true
+plot:
+  random_portfolios: 2000
+data:
+  base_currency: USD
+output:
+  dir: runs

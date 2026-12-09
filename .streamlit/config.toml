@@ -1,0 +1,20 @@
+# Streamlit settings for the web app, read from the repository root (locally and on Community Cloud).
+
+[server]
+# Largest file accepted on the Add assets and Your assets pages, in MB.
+maxUploadSize = 20
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Show exception types and tracebacks, but keep full exception messages in the server log.
+showErrorDetails = "stacktrace"
+toolbarMode = "viewer"
+
+# Both themes are set, so the app follows the visitor's light or dark system setting (the charts follow too).
+[theme.light]
+primaryColor = "#257de0"
+
+[theme.dark]
+primaryColor = "#338ced"

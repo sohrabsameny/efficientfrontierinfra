@@ -1,0 +1,241 @@
+"""Frontier page: choose assets and settings, compute the frontier and explore the results."""
+
+from __future__ import annotations
+
+import math
+
+import pandas as pd
+import streamlit as st
+
+from efrontier.errors import EfrontierError
+from efrontier.optimize.portfolios import LABELS as REFERENCE_LABELS
+from efrontier.optimize.portfolios import REFERENCE
+from efrontier.webapp import components
+from efrontier.webapp.state import DEFAULT_ASSETS, compute, page_path, take_queued_assets, workspace
+
+FREQUENCIES = {
+    "weekly": "Weekly",
+    "daily": "Daily",
+    "monthly": "Monthly",
+    "quarterly": "Quarterly",
+    "auto": "Auto (coarsest among the assets)",
+}
+MEANS = {"historical": "Historical mean", "ewma": "Exponentially weighted (EWMA)"}
+COVARIANCES = {"ledoit_wolf": "Ledoit-Wolf shrinkage", "sample": "Sample", "ewma": "Exponentially weighted (EWMA)"}
+
+ws = workspace()
+st.title("Efficient frontier")
+st.caption("The best expected return for each level of risk, from the assets you choose. Prices come from public "
+           "market data or from data you add yourself.")
+
+# ---- assets
+entries = ws.registry.entries()
+mine = [e for e in entries if e.origin != "builtin"]
+builtin = sorted((e for e in entries if e.origin == "builtin"), key=lambda e: e.key)
+names = {e.key: e.name for e in entries}
+options = [e.key for e in mine] + [e.key for e in builtin if e.key not in {m.key for m in mine}]
+if "assets" not in st.session_state:
+    st.session_state["assets"] = [k for k in DEFAULT_ASSETS if k in options]
+queued = [k for k in take_queued_assets() if k in options]
+current = [k for k in st.session_state["assets"] if k in options]
+st.session_state["assets"] = list(dict.fromkeys([*current, *queued]))
+
+with st.container(horizontal=True, vertical_alignment="bottom"):
+    selected = st.multiselect(
+        "Assets", options, key="assets", persist_state="session", placeholder="Choose two or more assets",
+        format_func=lambda k: f"{k} · {names.get(k, k)}",
+        help="Built-in assets and the ones you added. Type to search.",
+    )
+    st.page_link(page_path("add_assets"), label="Add an asset", icon=":material/add:")
+
+# ---- per-asset settings, kept between runs
+saved_assets: dict = st.session_state.setdefault("_per_asset", {})
+saved_groups: list = st.session_state.setdefault("_groups", [])
+saved_customs: list = st.session_state.setdefault("_customs", [])
+# Editors start from the saved values; a new version after each run keeps edits from being applied twice.
+ver = st.session_state.setdefault("_editors_v", 0)
+
+
+def _per_asset_frame(keys: list[str]) -> pd.DataFrame:
+    rows = []
+    for k in keys:
+        s = saved_assets.get(k, {})
+        rows.append({"asset": k, "name": names.get(k, k), "min_pct": s.get("min_pct"), "max_pct": s.get("max_pct"),
+                     "view_pct": s.get("view_pct")})
+    return pd.DataFrame(rows, columns=["asset", "name", "min_pct", "max_pct", "view_pct"]).astype(
+        {"min_pct": "float64", "max_pct": "float64", "view_pct": "float64"})
+
+
+def _customs_frame(keys: list[str]) -> pd.DataFrame:
+    rows = [{"name": c["name"], **{k: c["weights"].get(k) for k in keys}} for c in saved_customs]
+    frame = pd.DataFrame(rows, columns=["name", *keys])
+    return frame.astype({k: "float64" for k in keys})
+
+
+def _blank(v) -> bool:
+    return v is None or (isinstance(v, float) and math.isnan(v))
+
+
+with st.form("frontier_settings"):
+    c1, c2, c3 = st.columns(3, gap="large")
+    with c1:
+        years = st.slider("History (years)", 1, 25, 5, key="set_years", persist_state="session",
+                          help="How far back the price history goes")
+        frequency = st.selectbox("Return frequency", list(FREQUENCIES), format_func=FREQUENCIES.get, key="set_freq",
+                                 persist_state="session",
+                                 help="Weekly is a good default. Use monthly or auto when your own data is monthly.")
+        base_ccy = st.text_input("Base currency", "USD", key="set_ccy", persist_state="session", max_chars=3,
+                                 help="All prices are converted to this currency. Leave empty to keep each quote as is.")
+    with c2:
+        rf_pct = st.number_input("Risk-free rate (% a year)", value=4.0, step=0.25, format="%.2f", key="set_rf",
+                                 persist_state="session", help="For the Sharpe ratio, the maximum-Sharpe portfolio "
+                                 "and the capital market line")
+        mean = st.selectbox("Expected returns", list(MEANS), format_func=MEANS.get, key="set_mean",
+                            persist_state="session")
+        covariance = st.selectbox("Covariance", list(COVARIANCES), format_func=COVARIANCES.get, key="set_cov",
+                                  persist_state="session",
+                                  help="Ledoit-Wolf shrinkage gives steadier weights than the sample estimate")
+    with c3:
+        long_only = st.toggle("Long-only (no short selling)", True, key="set_long", persist_state="session")
+        max_w = st.slider("Maximum weight per asset (%)", 5, 100, 100, step=5, key="set_maxw", persist_state="session")
+        compare = st.checkbox("Also draw the frontier with short selling allowed", key="set_compare",
+                              persist_state="session")
+
+    with st.expander("More settings", icon=":material/tune:"):
+        st.markdown("**Per asset**: weight limits and your own expected returns (leave blank to use the estimate).")
+        per_asset = st.data_editor(
+            _per_asset_frame(selected), hide_index=True, key=f"per_asset_{ver}_{'|'.join(selected)}",
+            column_config={
+                "asset": st.column_config.TextColumn("Asset", disabled=True),
+                "name": st.column_config.TextColumn("Name", disabled=True),
+                "min_pct": st.column_config.NumberColumn("Min weight %", step=1.0, format="%.1f"),
+                "max_pct": st.column_config.NumberColumn("Max weight %", step=1.0, format="%.1f"),
+                "view_pct": st.column_config.NumberColumn("Expected return % a year (your view)", step=0.5,
+                                                          format="%.2f"),
+            }, alt="Per-asset weight limits and expected-return views",
+        )
+        st.markdown("**Group limits**: total weight of several assets, such as crypto at most 10%.")
+        groups = st.data_editor(
+            pd.DataFrame(saved_groups, columns=["name", "assets", "min_pct", "max_pct"]).astype(
+                {"name": "string", "assets": "string", "min_pct": "float64", "max_pct": "float64"}),
+            num_rows="dynamic", hide_index=True, key=f"groups_editor_{ver}",
+            column_config={
+                "name": st.column_config.TextColumn("Group", required=True),
+                "assets": st.column_config.TextColumn("Assets (comma-separated keys)", required=True),
+                "min_pct": st.column_config.NumberColumn("Min %", format="%.1f"),
+                "max_pct": st.column_config.NumberColumn("Max %", format="%.1f"),
+            }, alt="Group weight limits",
+        )
+        st.markdown("**Your portfolios**: allocations to compare with the frontier (weights in %, rescaled to 100%).")
+        customs = st.data_editor(
+            _customs_frame(selected), num_rows="dynamic", hide_index=True, key=f"customs_{ver}_{'|'.join(selected)}",
+            column_config={"name": st.column_config.TextColumn("Name", required=True),
+                           **{k: st.column_config.NumberColumn(k, format="%.1f") for k in selected}},
+            alt="Your own portfolios",
+        )
+        d1, d2, d3 = st.columns(3, gap="large")
+        with d1:
+            references = st.multiselect("Reference portfolios", list(REFERENCE), default=list(REFERENCE),
+                                        format_func=REFERENCE_LABELS.get, key="set_refs", persist_state="session")
+            start = st.date_input("Start date (optional)", value=None, key="set_start", persist_state="session",
+                                  help="Overrides the history slider")
+            end = st.date_input("End date (optional)", value=None, key="set_end", persist_state="session",
+                                help="Default: today")
+        with d2:
+            points = st.slider("Frontier points", 20, 300, 100, step=10, key="set_points", persist_state="session")
+            cloud = st.slider("Random portfolios in the background", 0, 10000, 2000, step=500, key="set_cloud",
+                              persist_state="session")
+            halflife = st.number_input("EWMA half-life (periods, 0 for the default)", min_value=0.0, value=0.0,
+                                       step=1.0, key="set_halflife", persist_state="session")
+        with d3:
+            sharpe_cloud = st.toggle("Colour the random portfolios by Sharpe ratio", False, key="set_sharpe_cloud",
+                                     persist_state="session")
+            log_growth = st.toggle("Growth charts on a log scale", True, key="set_log", persist_state="session")
+            show_cml = st.toggle("Capital market line", True, key="set_cml", persist_state="session")
+
+    submitted = st.form_submit_button("Compute frontier", type="primary", icon=":material/play_arrow:")
+
+
+def _build_config() -> dict:
+    lo_default = 0.0 if long_only else (-max_w / 100 if max_w < 100 else None)
+    hi_default = max_w / 100 if max_w < 100 else (1.0 if long_only else None)
+    bounds: dict = {}
+    views: dict = {}
+    for row in per_asset.to_dict("records"):
+        k = row["asset"]
+        saved_assets[k] = {c: (None if _blank(row[c]) else float(row[c])) for c in ("min_pct", "max_pct", "view_pct")}
+        lo, hi = saved_assets[k]["min_pct"], saved_assets[k]["max_pct"]
+        if lo is not None or hi is not None:
+            bounds[k] = [lo / 100 if lo is not None else lo_default, hi / 100 if hi is not None else hi_default]
+        if saved_assets[k]["view_pct"] is not None:
+            views[k] = saved_assets[k]["view_pct"] / 100
+    group_rows = []
+    for row in groups.to_dict("records"):
+        if _blank(row.get("name")) or _blank(row.get("assets")) or not str(row["assets"]).strip():
+            continue
+        members = [m.strip() for m in str(row["assets"]).split(",") if m.strip()]
+        g = {"name": str(row["name"]).strip(), "assets": members}
+        if not _blank(row.get("min_pct")):
+            g["min"] = float(row["min_pct"]) / 100
+        if not _blank(row.get("max_pct")):
+            g["max"] = float(row["max_pct"]) / 100
+        group_rows.append(g)
+    saved_groups[:] = [{"name": g["name"], "assets": ", ".join(g["assets"]),
+                        "min_pct": None if "min" not in g else g["min"] * 100,
+                        "max_pct": None if "max" not in g else g["max"] * 100} for g in group_rows]
+    custom: dict = {}
+    saved_customs[:] = []
+    for row in customs.to_dict("records"):
+        label = "" if _blank(row.get("name")) else str(row["name"]).strip()
+        if not label:
+            continue
+        weights = {k: float(row[k]) / 100 for k in selected if not _blank(row.get(k))}
+        if not weights:
+            continue
+        custom[label] = weights
+        saved_customs.append({"name": label, "weights": {k: v * 100 for k, v in weights.items()}})
+    period: dict = {"lookback_years": float(years)}
+    if start is not None:
+        period = {"start": start.isoformat()}
+    if end is not None:
+        period["end"] = end.isoformat()
+    shown = ", ".join(selected[:6]) + (f" and {len(selected) - 6} more" if len(selected) > 6 else "")
+    raw: dict = {
+        "name": "frontier",
+        "assets": list(selected),
+        "risk_free_rate": rf_pct / 100,
+        "period": period,
+        "estimation": {"frequency": frequency, "mean": mean, "covariance": covariance,
+                       "halflife": halflife or None, "expected_returns": views},
+        "constraints": {"short_selling": not long_only, "bounds": bounds, "groups": group_rows},
+        "frontier": {"points": points, "compare_unconstrained": compare},
+        "plot": {"random_portfolios": cloud, "color_cloud_by_sharpe": sharpe_cloud, "log_growth": log_growth,
+                 "show_cml": show_cml, "title": f"Efficient frontier: {shown}", "png": False, "html": False},
+        "analysis": {"reference_portfolios": list(references), "custom_portfolios": custom},
+        "data": {"base_currency": base_ccy.strip().upper() or None},
+    }
+    if max_w < 100:
+        raw["constraints"]["default_bounds"] = [lo_default, hi_default]
+    st.session_state["_editors_v"] = ver + 1
+    return raw
+
+
+if submitted:
+    if len(selected) < 2:
+        st.warning("Choose at least two assets.", icon=":material/warning:")
+    else:
+        try:
+            with st.spinner("Fetching prices and computing the frontier...", show_time=True):
+                st.session_state["frontier_result"] = compute(_build_config())
+        except EfrontierError as exc:
+            st.error(str(exc), icon=":material/error:")
+
+result = st.session_state.get("frontier_result")
+if result is not None:
+    if set(result.inputs.assets) != set(selected):
+        st.info("These results are for the assets computed last. Compute again to include your changes.",
+                icon=":material/history:")
+    components.show_results(result, "frontier")
+elif not submitted:
+    st.info("Choose assets and press Compute frontier. The first run fetches prices, which can take a few seconds "
+            "per asset.", icon=":material/info:")

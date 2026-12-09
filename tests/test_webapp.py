@@ -1,0 +1,192 @@
+"""Web app (Streamlit), offline: every page, adding your own data, and the public-mode key rule."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+pytest.importorskip("streamlit")
+from streamlit.testing.v1 import AppTest  # noqa: E402
+
+from conftest import FakeYahoo  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+ENTRY = str(ROOT / "streamlit_app.py")
+
+
+@pytest.fixture
+def app(monkeypatch, tmp_path):
+    import efrontier.webapp.state as state
+
+    monkeypatch.setattr(state, "SOURCE_FACTORY", lambda: {"yahoo": FakeYahoo()})
+    monkeypatch.setattr(state, "PUBLIC", True)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))  # the shared market-data cache
+    at = AppTest.from_file(ENTRY, default_timeout=180)
+    at.run()
+    assert not at.exception, at.exception
+    return at
+
+
+def _button(at, label):
+    found = [b for b in at.button if b.label == label]
+    assert found, f"no button '{label}' in {[b.label for b in at.button]}"
+    return found[0]
+
+
+def _ok(at):
+    assert not at.exception, [e.value for e in at.exception]
+    assert not at.error, [e.value for e in at.error]
+
+
+def test_frontier_page(app):
+    at = app
+    assert at.title[0].value == "Efficient frontier"
+    assert at.multiselect(key="assets").value == ["SPY", "AGG", "GLD", "BTC"]
+    _button(at, "Compute frontier").click().run()
+    _ok(at)
+    labels = [m.label for m in at.metric]
+    assert labels[:4] == ["GMV volatility", "Max Sharpe ratio", "Highest return", "Returns used"]
+    assert [t.label for t in at.tabs][:3] == ["Frontier", "Allocation", "Risk"]
+    assert len(at.get("plotly_chart")) >= 1
+
+
+def test_every_results_tab_renders(tmp_path, monkeypatch):
+    """Render each tab's content directly, since a test cannot click tabs."""
+    script = tmp_path / "tabs_app.py"
+    script.write_text(f'''
+import sys
+sys.path.insert(0, {str(ROOT / "src")!r})
+sys.path.insert(0, {str(ROOT / "tests")!r})
+from conftest import FakeYahoo
+from efrontier.config import parse_config
+from efrontier.pipeline import Workspace, run
+from efrontier.plotting import chart_data
+from efrontier.webapp import components as c
+ws = Workspace({str(tmp_path / "home")!r}, sources={{"yahoo": FakeYahoo()}})
+res = run(parse_config({{"assets": ["SPY", "AGG", "GLD"], "risk_free_rate": 0.03, "frontier": {{"points": 30}},
+                        "period": {{"start": "2021-01-01", "end": "2025-12-31"}},
+                        "analysis": {{"custom_portfolios": {{"Mine": {{"SPY": 0.5, "AGG": 0.5}}}}}}}}),
+          workspace=ws, write_outputs=False)
+data = chart_data(res)
+c._frontier_tab(res, data, "t", False)
+c._history_tab(data, True)
+c._portfolios_tab(res)
+c._assets_tab(res, data, False)
+c._explore_tab(res, "t", False)
+c._downloads_tab(res, "t")
+c.portfolio_card(res, res.frontier.efficient[5], "Point", True)
+''')
+    at = AppTest.from_file(str(script), default_timeout=180).run()
+    _ok(at)
+    assert len(at.get("plotly_chart")) >= 6
+    assert len(at.dataframe) >= 4
+    assert {b.label for b in at.get("download_button")} >= {"Interactive report (HTML)", "Tables (CSV, zip)",
+                                                             "Frontier chart", "History chart"}
+    at.segmented_control(key="t_explore_mode").set_value("Your own weights").run()
+    _ok(at)
+    at.segmented_control(key="t_explore_mode").set_value("Risk aversion").run()
+    _ok(at)
+
+
+def test_direct_inputs_page(app):
+    import efrontier.webapp.state as state
+
+    at = app
+    at.switch_page(state.page_path("inputs")).run()  # the path the app registered, also from an installed wheel
+    _ok(at)
+    _button(at, "Compute frontier").click().run()
+    _ok(at)
+    assert [m.label for m in at.metric][-1] == "Assets"
+
+
+def test_add_own_data_and_use_it(app):
+    import efrontier.webapp.state as state
+
+    at = app
+    at.switch_page(state.page_path("add_assets")).run()
+    _ok(at)
+    # European style: semicolons, day.month.year dates, decimal commas
+    navs = [100 * 1.007**i * (1 + 0.02 * np.sin(i)) for i in range(48)]
+    csv = "date;nav\n" + "\n".join(f"{d.strftime('%d.%m.%Y')};{format(v, '.2f').replace('.', ',')}"
+                                     for d, v in zip(pd.date_range("2021-01-31", periods=48, freq="ME"), navs))
+    at.text_area(key="own_paste_0").input(csv).run()
+    _ok(at)
+    assert "48 monthly values" in at.text[0].value
+    at.text_input(key="own_key_0").input("EUFUND").run()
+    at.text_input(key="own_ccy_0").input("EUR").run()
+    _button(at, "Add to your assets").click().run()
+    _ok(at)
+    assert "Added EUFUND" in at.success[0].value
+    assert at.text_area(key="own_paste_1").value == ""  # the form starts empty again
+    at.switch_page(state.page_path("frontier")).run()
+    assert at.multiselect(key="assets").value[-1] == "EUFUND"
+    at.selectbox(key="set_freq").set_value("auto").run()
+    at.date_input(key="set_start").set_value(pd.Timestamp("2021-01-01").date()).run()
+    at.date_input(key="set_end").set_value(pd.Timestamp("2024-12-31").date()).run()
+    _button(at, "Compute frontier").click().run()
+    _ok(at)
+    assert any(m.label == "Returns used" and "monthly" in m.value for m in at.metric)
+    at.switch_page(state.page_path("library")).run()
+    _ok(at)
+    assert at.dataframe[0].value["key"].tolist() == ["EUFUND"]
+
+
+def test_upload_excel(app):
+    pytest.importorskip("openpyxl")
+    import io
+
+    import efrontier.webapp.state as state
+
+    at = app
+    at.switch_page(state.page_path("add_assets")).run()
+    buf = io.BytesIO()
+    pd.DataFrame({"Date": pd.date_range("2021-01-31", periods=40, freq="ME"), "NAV": np.linspace(100, 140, 40)}).to_excel(
+        buf, index=False)
+    at.file_uploader(key="own_file_0").upload("nav.xlsx", buf.getvalue(),
+                                              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet").run()
+    _ok(at)
+    assert "40 monthly values" in at.text[0].value
+
+
+def test_guide_page(app):
+    import efrontier.webapp.state as state
+
+    at = app
+    at.switch_page(state.page_path("guide")).run()
+    _ok(at)
+    text = " ".join(m.value for m in at.markdown)
+    assert "Your own data: the file" in text and "Where the estimates mislead" in text
+
+
+def test_public_mode_never_uses_a_server_key(app, monkeypatch):
+    import efrontier.webapp.state as state
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-server-key")
+    at = app
+    at.switch_page(state.page_path("add_assets")).run()
+    at.text_input(key="llm_query").input("Tesla").run()
+    _button(at, "Find it").click().run()
+    assert not at.exception
+    assert any("Paste an API key first" in w.value for w in at.warning)
+
+
+def test_saved_configuration_runs_again(workspace):
+    import yaml
+
+    from efrontier.config import parse_config
+    from efrontier.pipeline import run
+    from efrontier.webapp.components import _config_yaml
+
+    raw = {"name": "frontier", "assets": ["SPY", "AGG", "GLD"], "risk_free_rate": 0.04,
+           "period": {"start": "2021-01-01", "end": "2025-06-30"}, "frontier": {"points": 20},
+           "constraints": {"short_selling": False, "bounds": {"GLD": [0.0, 0.3]}},
+           "analysis": {"custom_portfolios": {"Mine": {"SPY": 0.6, "AGG": 0.4}}},
+           "plot": {"png": False, "html": False, "title": "Efficient frontier: SPY, AGG, GLD"}}
+    res = run(parse_config(raw), workspace=workspace, write_outputs=False)
+    text = _config_yaml(res)
+    assert text.startswith("# efrontier v")
+    again = parse_config(yaml.safe_load(text))
+    assert again.plot.png and again.plot.html  # file outputs are back on
+    assert again.constraints.bounds == {"GLD": (0.0, 0.3)}
+    assert again.analysis.custom_portfolios == {"Mine": {"SPY": 0.6, "AGG": 0.4}}

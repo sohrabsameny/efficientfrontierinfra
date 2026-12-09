@@ -1,0 +1,1300 @@
+"""Charts: static PNGs (matplotlib) and an interactive HTML report (Plotly).
+
+Views of a run:
+
+* the frontier in (volatility, expected return) space, with the assets, the GMV and tangency
+  portfolios, reference allocations (equal weight, inverse volatility, risk parity, maximum
+  diversification), your own portfolios, the capital market line and a cloud of random feasible
+  portfolios (optionally coloured by Sharpe ratio);
+* the weights and the risk contributions along the efficient branch;
+* the correlation matrix as a heatmap (diverging blue to red through grey);
+* growth of 1 and drawdowns of the key portfolios over the estimation window (in-sample);
+* the composition (weights and risk contributions) of any single portfolio.
+
+Colours follow a validated categorical palette (worst adjacent colour-blind separation
+Delta E 11.8 in light mode). Each portfolio keeps its colour in every chart, and everything is
+also labelled directly or in a legend, so identity never depends on colour alone.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+from dataclasses import dataclass, field
+from typing import Sequence
+
+import numpy as np
+import pandas as pd
+
+from . import __version__
+from .analytics import drawdowns, growth, portfolio_returns, risk_contributions
+from .model import FrontierResult, MarketInputs, Portfolio
+
+# Palette (light, dark). Categorical slots in fixed order; never cycled.
+SLOTS_LIGHT = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+SLOTS_DARK = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
+OTHER_LIGHT, OTHER_DARK = "#9c9c9c", "#666666"
+SEQUENTIAL = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"]
+DIVERGING_LIGHT = [[0.0, "#1757ac"], [0.25, "#84b9f3"], [0.5, "#efefef"], [0.75, "#f3a3a3"], [1.0, "#c93a3b"]]
+DIVERGING_DARK = [[0.0, "#519ced"], [0.25, "#1d4f8c"], [0.5, "#383838"], [0.75, "#8c3536"], [1.0, "#f07a7a"]]
+LIGHT = {
+    "surface": "#ffffff", "page": "#f9f9f9", "ink": "#191919", "ink2": "#666666", "grid": "#e7e7e7",
+    "axis": "#c2c2c2", "cloud": "#c2c2c2", "series1": SLOTS_LIGHT[0], "series2": SLOTS_LIGHT[1],
+    "series3": SLOTS_LIGHT[2], "other": OTHER_LIGHT, "border": "rgba(11,11,11,0.10)", "corr": DIVERGING_LIGHT,
+}
+DARK = {
+    "surface": "#191919", "page": "#0b0b0b", "ink": "#efefef", "ink2": "#9c9c9c", "grid": "#303030",
+    "axis": "#474747", "cloud": "#474747", "series1": SLOTS_DARK[0], "series2": SLOTS_DARK[1],
+    "series3": SLOTS_DARK[2], "other": OTHER_DARK, "border": "rgba(255,255,255,0.10)", "corr": DIVERGING_DARK,
+}
+MAX_SLOTS = 8
+FONT = "system-ui, -apple-system, Segoe UI, sans-serif"
+
+# Every kind of marked portfolio keeps one colour slot and one marker shape in all charts.
+ROLE_SLOT = {
+    "gmv": 0, "tangency": 1, "max_return": 2, "equal_weight": 3, "inverse_volatility": 4,
+    "risk_parity": 5, "max_diversification": 6, "custom": 7,
+}
+ROLE_SYMBOL = {  # (plotly, matplotlib)
+    "gmv": ("diamond", "D"), "tangency": ("star", "*"), "max_return": ("triangle-down", "v"),
+    "equal_weight": ("square-open", "s"), "inverse_volatility": ("triangle-up-open", "^"),
+    "risk_parity": ("hexagon-open", "h"), "max_diversification": ("pentagon-open", "p"), "custom": ("x", "X"),
+    "selected": ("circle-open", "o"),
+}
+# Reference allocations are plotted as outlines, so markers that sit close together stay visible.
+HOLLOW = {"equal_weight", "inverse_volatility", "risk_parity", "max_diversification", "selected"}
+CUSTOM_DASHES = ["solid", "dash", "dot", "dashdot", "longdash"]
+
+
+@dataclass
+class Marked:
+    role: str
+    label: str
+    portfolio: Portfolio
+    note: str = ""
+    aliases: list[str] = field(default_factory=list)  # other portfolios with the same weights
+
+    @property
+    def name(self) -> str:
+        """Legend name, listing coincident portfolios: 'Inverse volatility = Risk parity'."""
+        return " = ".join([self.label, *self.aliases]) + (f" ({self.note})" if self.note else "")
+
+    def short(self) -> str:
+        """Direct label on the frontier chart."""
+        head = "GMV" if self.role == "gmv" else self.label
+        if self.role == "tangency" and self.portfolio.sharpe is not None:
+            head = f"Max Sharpe {self.portfolio.sharpe:.2f}"
+        return " = ".join([head, *self.aliases])
+
+    def colour(self, dark: bool = False) -> str:
+        if self.role == "selected":
+            return (DARK if dark else LIGHT)["ink"]
+        return (SLOTS_DARK if dark else SLOTS_LIGHT)[ROLE_SLOT[self.role]]
+
+    def colour_role(self) -> str:
+        return "ink" if self.role == "selected" else f"slot{ROLE_SLOT[self.role]}"
+
+
+@dataclass
+class ChartData:
+    """Everything a chart needs, independent of how the numbers were produced."""
+
+    inputs: MarketInputs
+    frontier: FrontierResult
+    title: str
+    subtitle: str = ""
+    unconstrained: FrontierResult | None = None
+    cloud: np.ndarray = field(default_factory=lambda: np.empty((0, 2)))
+    names: dict[str, str] = field(default_factory=dict)  # key -> display name
+    show_assets: bool = True
+    show_cml: bool = True
+    footnote: str = ""
+    references: dict[str, tuple[str, Portfolio, bool]] = field(default_factory=dict)  # key -> (label, p, within)
+    customs: dict[str, Portfolio] = field(default_factory=dict)
+    selected: Portfolio | None = None
+    returns: pd.DataFrame | None = None
+    periods_per_year: float | None = None
+    color_cloud_by_sharpe: bool = False
+    show_reference: bool = True
+    show_custom: bool = True
+    log_growth: bool = True
+
+
+def chart_data(result, selected: Portfolio | None = None) -> ChartData:
+    """Build ``ChartData`` from a pipeline ``RunResult``."""
+    cfg = result.config
+    names = {a.spec.key: a.spec.name for a in result.assets}
+    est = result.estimation
+    bits = []
+    if est is not None:
+        d = est.diagnostics
+        bits.append(f"{d['window']['start']} to {d['window']['end']}")
+        bits.append(f"{d['observations']} {d['frequency']} returns")
+        means = {"historical": "historical mean", "ewma": "EWMA mean"}
+        covs = {"sample": "sample covariance", "ledoit_wolf": "Ledoit-Wolf covariance", "ewma": "EWMA covariance"}
+        bits.append(f"{means.get(d['mean_method'], d['mean_method'])}, {covs.get(d['covariance_method'], d['covariance_method'])}")
+        if cfg.data.base_currency:
+            bits.append(f"in {cfg.data.base_currency}")
+    else:
+        bits.append("direct inputs (expected returns and risk given)")
+    bits.append(constraint_label(result.frontier))
+    if result.frontier.risk_free_rate is not None:
+        bits.append(f"risk-free rate {result.frontier.risk_free_rate:.2%}")
+    refs = {k: (r.portfolio.label or k, r.portfolio, r.within_constraints) for k, r in result.references.items()}
+    return ChartData(
+        inputs=result.inputs,
+        frontier=result.frontier,
+        title=cfg.plot.title or f"Efficient frontier: {cfg.name}",
+        subtitle=" · ".join(bits),
+        unconstrained=result.unconstrained,
+        cloud=result.random_cloud,
+        names=names,
+        show_assets=cfg.plot.show_assets,
+        show_cml=cfg.plot.show_cml,
+        footnote=f"efrontier v{__version__} · {result.created_at}",
+        references=refs,
+        customs=dict(result.customs),
+        selected=selected,
+        returns=result.returns,
+        periods_per_year=result.periods_per_year,
+        color_cloud_by_sharpe=cfg.plot.color_cloud_by_sharpe,
+        show_reference=cfg.plot.show_reference,
+        show_custom=cfg.plot.show_custom,
+        log_growth=cfg.plot.log_growth,
+    )
+
+
+def constraint_label(f: FrontierResult) -> str:
+    c = f.constraints
+    if c.is_budget_only:
+        return "short selling allowed, no bounds"
+    parts = []
+    if (c.lower >= 0).all():
+        parts.append("long-only")
+    elif np.isneginf(c.lower).any() or (c.lower < 0).any():
+        parts.append("short selling allowed")
+    caps = c.upper[np.isfinite(c.upper)]
+    if caps.size and (caps < 1).any():
+        parts.append(f"max weight {caps.min():.0%}" if np.allclose(caps, caps.min()) else "per-asset caps")
+    if c.groups:
+        parts.append(f"{len(c.groups)} group limit{'s' if len(c.groups) > 1 else ''}")
+    return ", ".join(parts) or "bounded weights"
+
+
+def merge_coincident(marked: Sequence[Marked], tol: float = 1e-6) -> list[Marked]:
+    """Fold portfolios with identical weights into one entry, so no marker hides another.
+
+    This happens for real: under a constant-correlation covariance (for example Ledoit-Wolf
+    shrinkage at full intensity), risk parity and maximum diversification both equal inverse
+    volatility. The selected portfolio is never folded; it is shown as a ring around its point.
+    """
+    out: list[Marked] = []
+    for m in marked:
+        target = None
+        if m.role != "selected":
+            for o in out:
+                if o.role != "selected" and np.max(np.abs(o.portfolio.weights - m.portfolio.weights)) <= tol:
+                    target = o
+                    break
+        if target is None:
+            out.append(Marked(m.role, m.label, m.portfolio, m.note, list(m.aliases)))
+        else:
+            target.aliases.append(m.label)
+    return out
+
+
+def marked_portfolios(data: ChartData, include_max_return: bool = False, merge: bool = True) -> list[Marked]:
+    f = data.frontier
+    out = [Marked("gmv", "Min variance (GMV)", f.gmv)]
+    if f.tangency is not None:
+        out.append(Marked("tangency", "Max Sharpe", f.tangency))
+    if include_max_return and f.max_return is not None:
+        out.append(Marked("max_return", "Highest return", f.max_return))
+    if data.show_reference:
+        for key, (label, p, within) in data.references.items():
+            out.append(Marked(key, label, p, "" if within else "outside your limits"))
+    if data.show_custom:
+        for name, p in data.customs.items():
+            out.append(Marked("custom", name, p))
+    if data.selected is not None:
+        out.append(Marked("selected", data.selected.label or "Selected", data.selected))
+    return merge_coincident(out) if merge else out
+
+
+def fold_columns(labels: Sequence[str], matrix: np.ndarray) -> tuple[list[str], np.ndarray]:
+    """Keep the 7 columns with the largest absolute values and fold the rest into Other."""
+    labels = list(labels)
+    if len(labels) <= MAX_SLOTS:
+        return labels, matrix
+    order = np.argsort(-np.abs(matrix).max(axis=0), kind="stable")
+    keep = sorted(order[: MAX_SLOTS - 1].tolist())  # keep input order among the kept columns
+    rest = [i for i in range(len(labels)) if i not in keep]
+    return [labels[i] for i in keep] + [f"Other ({len(rest)})"], np.column_stack([matrix[:, keep], matrix[:, rest].sum(axis=1)])
+
+
+# Negative shares smaller than this are shown as zero in stacked charts (hover keeps the exact value);
+# anything more negative switches the chart to lines, because a stack cannot show it honestly.
+STACK_TOLERANCE = 0.005
+
+
+def weight_series(data: ChartData) -> tuple[list[str], np.ndarray, bool]:
+    """Asset labels and weight matrix along the efficient branch, folding past 8 assets into Other.
+
+    The flag is True when some weight is materially negative (short selling), so the chart uses lines.
+    """
+    w = np.array([p.weights for p in data.frontier.efficient])
+    labels, folded = fold_columns(data.frontier.assets, w)
+    return labels, folded, bool((w < -STACK_TOLERANCE).any())
+
+
+def risk_series(data: ChartData) -> tuple[list[str], np.ndarray, bool]:
+    """Risk contributions along the efficient branch (shares of variance).
+
+    A negative contribution means the asset offsets the rest of the portfolio (a hedge); when one
+    is material, the chart uses lines instead of a stack.
+    """
+    rc = np.array([risk_contributions(p.weights, data.inputs.cov) for p in data.frontier.efficient])
+    labels, folded = fold_columns(data.frontier.assets, rc)
+    return labels, folded, bool((rc < -STACK_TOLERANCE).any())
+
+
+def history_frames(data: ChartData) -> tuple[pd.DataFrame, pd.DataFrame, list[Marked]] | None:
+    """Growth of 1 and drawdowns of the marked portfolios over the estimation window."""
+    if data.returns is None or data.returns.empty:
+        return None
+    marked = marked_portfolios(data, include_max_return=True)
+    rets = data.returns[list(data.inputs.assets)]
+    g = pd.DataFrame({m.name: growth(portfolio_returns(m.portfolio.weights, rets)) for m in marked})
+    return g, g.apply(drawdowns), marked
+
+
+def _points(ps: Sequence[Portfolio]) -> tuple[np.ndarray, np.ndarray]:
+    return np.array([p.volatility for p in ps]), np.array([p.expected_return for p in ps])
+
+
+def _limits(data: ChartData) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Axis ranges set by the frontier, the assets, the cloud and the marked portfolios.
+
+    Reference lines (capital market line, unconstrained overlay) are clipped to this box rather
+    than allowed to stretch it, so the frontier keeps the space.
+    """
+    xs = [p.volatility for p in data.frontier.efficient + data.frontier.inefficient]
+    ys = [p.expected_return for p in data.frontier.efficient + data.frontier.inefficient]
+    if data.show_assets:
+        xs += list(data.inputs.vol)
+        ys += list(data.inputs.mu)
+    if data.cloud.size:
+        xs += list(data.cloud[:, 0])
+        ys += list(data.cloud[:, 1])
+    for m in marked_portfolios(data):
+        xs.append(m.portfolio.volatility)
+        ys.append(m.portfolio.expected_return)
+    if data.frontier.risk_free_rate is not None and data.show_cml:
+        ys.append(data.frontier.risk_free_rate)
+    x_hi = max(xs) * 1.08 if xs else 1.0
+    y_lo, y_hi = min(ys), max(ys)
+    pad = 0.08 * (y_hi - y_lo or abs(y_hi) or 1.0)
+    return (0.0, x_hi), (y_lo - pad, y_hi + pad)
+
+
+def _clip_curve(ps: Sequence[Portfolio], box) -> tuple[np.ndarray, np.ndarray]:
+    (_, x_hi), (y_lo, y_hi) = box
+    x, y = _points(ps)
+    keep = (x <= x_hi) & (y <= y_hi) & (y >= y_lo)
+    return x[keep], y[keep]
+
+
+def _cml_segment(f: FrontierResult, box) -> tuple[list[float], list[float]] | None:
+    if f.tangency is None or f.risk_free_rate is None or f.tangency.volatility <= 0:
+        return None
+    (_, x_hi), (_, y_hi) = box
+    slope = (f.tangency.expected_return - f.risk_free_rate) / f.tangency.volatility
+    x_end = x_hi if slope <= 0 else min(x_hi, (y_hi - f.risk_free_rate) / slope)
+    return [0.0, x_end], [f.risk_free_rate, f.risk_free_rate + slope * x_end]
+
+
+def _cloud_sharpe(data: ChartData) -> np.ndarray:
+    rf = data.frontier.risk_free_rate or 0.0
+    vol = np.maximum(data.cloud[:, 0], 1e-12)
+    return (data.cloud[:, 1] - rf) / vol
+
+
+# --------------------------------------------------------------------------- matplotlib
+
+
+def _pct(v: float, _pos=None) -> str:
+    """Tick label in percent without spurious decimals: 0%, 7.5%, 25%."""
+    return f"{round(v * 100, 6):g}%"
+
+
+def _pct_formatter():
+    from matplotlib.ticker import FuncFormatter
+
+    return FuncFormatter(_pct)
+
+
+def _style_axes(ax, theme: dict) -> None:
+    ax.set_facecolor(theme["surface"])
+    ax.grid(True, color=theme["grid"], linewidth=0.8, linestyle="-")
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(theme["axis"])
+        ax.spines[side].set_linewidth(0.8)
+    ax.tick_params(colors=theme["ink2"], labelsize=9, length=0)
+    ax.xaxis.label.set_color(theme["ink2"])
+    ax.yaxis.label.set_color(theme["ink2"])
+
+
+def _fold_near(items, to_px, radius: float) -> list[str | None]:
+    """Texts for direct labels, with optional labels of points closer than ``radius`` pixels
+    folded into one ("Max diversification ≈ Risk parity"); ``None`` for a folded label."""
+    texts: list[str | None] = [it[2] for it in items]
+    for i, a in enumerate(items):
+        if a[4] or texts[i] is None:
+            continue
+        ax_, ay_ = to_px(a[0], a[1])
+        group = [a[2]]
+        for j in range(i + 1, len(items)):
+            b = items[j]
+            if b[4] or texts[j] is None:
+                continue
+            bx, by = to_px(b[0], b[1])
+            if np.hypot(ax_ - bx, ay_ - by) <= radius:
+                group.append(b[2])
+                texts[j] = None
+        texts[i] = " ≈ ".join(group)
+    return texts
+
+
+# Candidate label positions around a point, as (horizontal, vertical) directions.
+_SIDES = {
+    "right": [(1, 0), (1, 1), (1, -1), (0, 1), (0, -1), (-1, 0), (-1, 1), (-1, -1)],
+    "left": [(-1, 0), (-1, 1), (-1, -1), (0, 1), (0, -1), (1, 0), (1, 1), (1, -1)],
+}
+
+
+def _place_labels(ax, items, theme: dict, obstacles=(), fontsize: float = 9) -> None:
+    """Direct labels that stay beside their points.
+
+    ``items`` holds (x, y, text, preferred side, required). Each label tries eight positions
+    around its point and takes the first that stays inside the axes and clear of other labels and
+    of the ``obstacles`` (x, y, radius in points: markers and the frontier line). Optional labels
+    with no free position are left out (the legend still names them); required ones move outwards
+    with a thin leader line, and only as a last resort overlap.
+    """
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    fig = ax.figure
+    if not isinstance(fig.canvas, FigureCanvasAgg):
+        FigureCanvasAgg(fig)  # a bare Figure needs a canvas to measure text
+    renderer = fig.canvas.get_renderer()
+    scale = fig.dpi / 72.0
+    to_px = ax.transData.transform
+    frame = ax.get_window_extent(renderer)
+    blocked = []
+    for x, y, r in obstacles:
+        px, py = to_px((x, y))
+        rr = r * scale
+        blocked.append((px - rr, py - rr, px + rr, py + rr))
+    placed: list[tuple[float, float, float, float]] = []
+
+    def free(box) -> bool:
+        x0, y0, x1, y1 = box
+        if x0 < frame.x0 + 2 or x1 > frame.x1 - 2 or y0 < frame.y0 + 2 or y1 > frame.y1 - 2:
+            return False
+        return all(x1 <= b[0] or b[2] <= x0 or y1 <= b[1] or b[3] <= y0 for b in (*blocked, *placed))
+
+    for x, y, text, side, required in sorted(items, key=lambda t: (not t[4], -t[1])):
+        probe = ax.annotate(text, (x, y), fontsize=fontsize)
+        bb = probe.get_window_extent(renderer)
+        probe.remove()
+        w, h = bb.width, bb.height
+        px, py = to_px((x, y))
+        chosen = None
+        for dist in ((7.0, 20.0, 34.0) if required else (7.0, 18.0)):
+            for sx, sy in _SIDES[side]:
+                d = dist * scale
+                x0 = px + d if sx > 0 else (px - d - w if sx < 0 else px - w / 2)
+                lift = d * (0.55 if sx else 1.0)
+                y0 = py + lift if sy > 0 else (py - lift - h if sy < 0 else py - h / 2)
+                box = (x0, y0, x0 + w, y0 + h)
+                if free(box):
+                    chosen = (box, dist)
+                    break
+            if chosen:
+                break
+        if chosen is None:
+            if not required:
+                continue
+            d = 7.0 * scale
+            x0 = px + d if side == "right" else px - d - w
+            chosen = ((x0, py - h / 2, x0 + w, py + h / 2), 7.0)
+        (x0, y0, x1, y1), dist = chosen
+        placed.append((x0 - 2 * scale, y0 - scale, x1 + 2 * scale, y1 + scale))
+        arrow = None
+        if dist > 7.0:
+            arrow = dict(arrowstyle="-", color=theme["ink2"], lw=0.6, shrinkA=1, shrinkB=4)
+        ax.annotate(
+            text, (x, y), xytext=((x0 - px) / scale, (y0 - py) / scale), textcoords="offset points",
+            fontsize=fontsize, color=theme["ink"], ha="left", va="bottom", arrowprops=arrow, zorder=7,
+        )
+
+
+def _figure_titles(fig, data: ChartData, theme: dict, title: str | None = None, subtitle: str | None = None, top: float = 0.965) -> None:
+    fig.text(0.08, top, title or data.title, fontsize=14, color=theme["ink"], ha="left", va="top", fontweight="bold")
+    sub = data.subtitle if subtitle is None else subtitle
+    if sub:
+        fig.text(0.08, top - 0.04, _wrap_parts(sub, 125), fontsize=9, color=theme["ink2"], ha="left", va="top", linespacing=1.4)
+    if data.footnote:
+        fig.text(0.96, 0.012, data.footnote, fontsize=7.5, color=theme["ink2"], ha="right", va="bottom")
+
+
+def frontier_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> None:
+    from matplotlib.colors import LinearSegmentedColormap
+    from matplotlib.figure import Figure
+
+    t = DARK if dark else LIGHT
+    fig = Figure(figsize=(10, 7.2), dpi=dpi, facecolor=t["surface"])
+    ax = fig.add_axes((0.08, 0.235, 0.84 if data.color_cloud_by_sharpe else 0.88, 0.62))
+    _style_axes(ax, t)
+    f = data.frontier
+    box = _limits(data)
+    if data.cloud.size:
+        if data.color_cloud_by_sharpe:
+            cmap = LinearSegmentedColormap.from_list("seq", SEQUENTIAL)
+            sc = ax.scatter(data.cloud[:, 0], data.cloud[:, 1], s=6, c=_cloud_sharpe(data), cmap=cmap, alpha=0.8,
+                            linewidths=0, label="Random feasible portfolios", zorder=1)
+            cb = fig.colorbar(sc, ax=ax, pad=0.01, fraction=0.03)
+            cb.set_label("Sharpe ratio", color=t["ink2"], fontsize=9)
+            cb.ax.tick_params(colors=t["ink2"], labelsize=8, length=0)
+            cb.outline.set_visible(False)
+        else:
+            ax.scatter(data.cloud[:, 0], data.cloud[:, 1], s=5, color=t["cloud"], alpha=0.55, linewidths=0,
+                       label="Random feasible portfolios", zorder=1)
+    if f.inefficient:
+        x, y = _points([f.gmv, *f.inefficient])
+        ax.plot(x, y, color=t["series1"], linewidth=1.5, linestyle=(0, (1, 2.5)), alpha=0.7,
+                label="Inefficient branch", zorder=2)
+    if data.unconstrained is not None:
+        x, y = _clip_curve(data.unconstrained.efficient, box)
+        ax.plot(x, y, color=t["series3"], linewidth=1.5, linestyle=(0, (5, 3)),
+                label="Unconstrained frontier (shorts allowed)", zorder=2)
+    x, y = _points(f.efficient)
+    ax.plot(x, y, color=t["surface"], linewidth=5.0, solid_capstyle="round", solid_joinstyle="round", zorder=3)
+    ax.plot(x, y, color=t["series1"], linewidth=2.2, solid_capstyle="round", solid_joinstyle="round",
+            label="Efficient frontier", zorder=3)
+    cml = _cml_segment(f, box) if data.show_cml else None
+    if cml is not None:
+        ax.plot(*cml, color=t["ink2"], linewidth=1.0, label="Capital market line", zorder=2)
+    labels: list[tuple[float, float, str, str, bool]] = []
+    obstacles = [(p.volatility, p.expected_return, 1.6) for p in f.efficient]
+    if data.show_assets:
+        ax.scatter(data.inputs.vol, data.inputs.mu, s=42, color=t["ink"], edgecolors=t["surface"], linewidths=1.6,
+                   label="Individual assets", zorder=5)
+        labels += [(v, m, a, "right", True) for a, v, m in zip(data.inputs.assets, data.inputs.vol, data.inputs.mu)]
+        obstacles += [(v, m, 4.5) for v, m in zip(data.inputs.vol, data.inputs.mu)]
+    for m in marked_portfolios(data):
+        p = m.portfolio
+        size = {"tangency": 200, "gmv": 70, "selected": 160}.get(m.role, 80)
+        if m.role in HOLLOW:
+            kwargs = {"facecolors": "none", "edgecolors": m.colour(dark), "linewidths": 2.0}
+        else:
+            kwargs = {"color": m.colour(dark), "edgecolors": t["surface"], "linewidths": 1.4}
+        ax.scatter([p.volatility], [p.expected_return], s=size, marker=ROLE_SYMBOL[m.role][1], zorder=6,
+                   label=m.name, **kwargs)
+        required = m.role in ("gmv", "tangency", "selected")
+        labels.append((p.volatility, p.expected_return, m.short(), "left" if m.role in ("gmv", "tangency") else "right", required))
+        obstacles.append((p.volatility, p.expected_return, np.sqrt(size) / 2 + 1))
+    (x0, x1), (y0, y1) = box
+    ax.set_xlim(x0, x1)
+    ax.set_ylim(y0, y1)
+    ax.xaxis.set_major_formatter(_pct_formatter())
+    ax.yaxis.set_major_formatter(_pct_formatter())
+    ax.set_xlabel("Volatility (annualised standard deviation)", fontsize=10)
+    ax.set_ylabel("Expected return (annualised)", fontsize=10)
+    folded = _fold_near(labels, lambda a, b: ax.transData.transform((a, b)), 10 * dpi / 72)
+    labels = [(*it[:2], txt, *it[3:]) for it, txt in zip(labels, folded) if txt is not None]
+    _place_labels(ax, labels, t, obstacles)
+    leg = ax.legend(loc="upper left", bbox_to_anchor=(0.0, -0.1), ncol=3, frameon=False, fontsize=8.5,
+                    labelcolor=t["ink2"], columnspacing=1.6, handlelength=2.4)
+    for h in leg.legend_handles:
+        h.set_alpha(1.0)
+    _figure_titles(fig, data, t)
+    fig.savefig(path, facecolor=t["surface"], format="png")
+
+
+def _stack_png(path, data: ChartData, labels, matrix, has_neg: bool, title: str, subtitle: str, ylabel: str, dark: bool, dpi: int) -> None:
+    from matplotlib.figure import Figure
+
+    t = DARK if dark else LIGHT
+    slots = SLOTS_DARK if dark else SLOTS_LIGHT
+    x = np.array([p.volatility for p in data.frontier.efficient])
+    fig = Figure(figsize=(10, 4.8), dpi=dpi, facecolor=t["surface"])
+    ax = fig.add_axes((0.08, 0.13, 0.72, 0.70))
+    _style_axes(ax, t)
+    colours = [slots[i] if not lab.startswith("Other (") else t["other"] for i, lab in enumerate(labels)]
+    if len(x) < 2:
+        ax.text(0.5, 0.5, "The frontier is a single portfolio", transform=ax.transAxes, ha="center", color=t["ink2"])
+    elif has_neg:
+        for j, lab in enumerate(labels):
+            ax.plot(x, matrix[:, j], color=colours[j], linewidth=2, label=lab)
+        ax.axhline(0, color=t["axis"], linewidth=0.8)
+    else:
+        ax.stackplot(x, np.clip(matrix, 0.0, None).T, colors=colours, labels=labels, edgecolor=t["surface"],
+                     linewidth=1.2, alpha=0.92)
+        ax.set_ylim(0, 1)
+    f = data.frontier
+    marks = [(f.gmv.volatility, "GMV")]
+    if f.tangency is not None and len(x) >= 2 and x.min() - 1e-12 <= f.tangency.volatility <= x.max() + 1e-12:
+        marks.append((f.tangency.volatility, "Max Sharpe"))
+    for vx, lab in marks:
+        ax.axvline(vx, color=t["ink"], linewidth=0.9, alpha=0.7)
+        ax.annotate(lab, (vx, 1.0), xycoords=("data", "axes fraction"), xytext=(3, -12), textcoords="offset points",
+                    fontsize=8.5, color=t["ink"])
+    if len(x) >= 2:
+        ax.set_xlim(x.min(), x.max())
+    ax.xaxis.set_major_formatter(_pct_formatter())
+    ax.yaxis.set_major_formatter(_pct_formatter())
+    ax.set_xlabel("Volatility of the frontier portfolio", fontsize=10)
+    ax.set_ylabel(ylabel, fontsize=10)
+    handles, leg_labels = ax.get_legend_handles_labels()
+    if not has_neg:
+        handles, leg_labels = handles[::-1], leg_labels[::-1]
+    ax.legend(handles, leg_labels, loc="upper left", bbox_to_anchor=(1.02, 1.0), frameon=False, fontsize=9,
+              labelcolor=t["ink2"])
+    fig.text(0.08, 0.95, title, fontsize=13, color=t["ink"], ha="left", va="top", fontweight="bold")
+    fig.text(0.08, 0.895, subtitle, fontsize=9, color=t["ink2"], ha="left", va="top")
+    fig.savefig(path, facecolor=t["surface"], format="png")
+
+
+def weights_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> None:
+    labels, w, has_short = weight_series(data)
+    _stack_png(path, data, labels, w, has_short, "Allocation along the efficient frontier",
+               "Weights of each frontier portfolio, from the GMV (left) to the highest-return end (right)", "Weight", dark, dpi)
+
+
+def risk_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> None:
+    labels, rc, has_neg = risk_series(data)
+    _stack_png(path, data, labels, rc, has_neg, "Risk contributions along the efficient frontier",
+               "Share of each frontier portfolio's variance that comes from each asset", "Share of variance", dark, dpi)
+
+
+def correlation_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> None:
+    from matplotlib.colors import LinearSegmentedColormap
+    from matplotlib.figure import Figure
+
+    t = DARK if dark else LIGHT
+    assets = list(data.inputs.assets)
+    n = len(assets)
+    corr = data.inputs.corr
+    size = min(max(4.5, 0.55 * n + 2.5), 14)
+    fig = Figure(figsize=(size + 1.2, size), dpi=dpi, facecolor=t["surface"])
+    ax = fig.add_axes((0.16, 0.14, 0.66, 0.72))
+    scale = DIVERGING_DARK if dark else DIVERGING_LIGHT
+    cmap = LinearSegmentedColormap.from_list("div", [(p, c) for p, c in scale])
+    im = ax.imshow(corr, cmap=cmap, vmin=-1, vmax=1)
+    ax.set_xticks(range(n), assets, rotation=45, ha="right", fontsize=9, color=t["ink2"])
+    ax.set_yticks(range(n), assets, fontsize=9, color=t["ink2"])
+    ax.tick_params(length=0)
+    for side in ax.spines.values():
+        side.set_visible(False)
+    if n <= 20:
+        for i in range(n):
+            for j in range(n):
+                v = corr[i, j]
+                ink = "#ffffff" if abs(v) > 0.6 else t["ink"]
+                ax.text(j, i, f"{(round(v, 2) or 0.0):.2f}", ha="center", va="center", fontsize=8 if n > 10 else 9, color=ink)
+    cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.03)
+    cb.ax.tick_params(colors=t["ink2"], labelsize=8, length=0)
+    cb.outline.set_visible(False)
+    fig.text(0.04, 0.97, "Correlation matrix", fontsize=13, color=t["ink"], ha="left", va="top", fontweight="bold")
+    fig.text(0.04, 0.925, "Correlation of returns over the estimation window (red: move together, blue: offset)",
+             fontsize=8.5, color=t["ink2"], ha="left", va="top")
+    fig.savefig(path, facecolor=t["surface"], format="png")
+
+
+def history_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> bool:
+    """Growth of 1 (top) and drawdowns (bottom) of the key portfolios. Returns False without history."""
+    from matplotlib.figure import Figure
+
+    frames = history_frames(data)
+    if frames is None:
+        return False
+    g, dd, marked = frames
+    t = DARK if dark else LIGHT
+    fig = Figure(figsize=(10, 7.4), dpi=dpi, facecolor=t["surface"])
+    ax1 = fig.add_axes((0.08, 0.42, 0.68, 0.44))
+    ax2 = fig.add_axes((0.08, 0.1, 0.68, 0.24), sharex=ax1)
+    for ax in (ax1, ax2):
+        _style_axes(ax, t)
+    custom_i = 0
+    for m in marked:
+        style = "-"
+        if m.role == "custom":
+            style = ["-", "--", ":", "-."][custom_i % 4]
+            custom_i += 1
+        lw = 2.2 if m.role in ("gmv", "tangency", "custom", "selected") else 1.5
+        ax1.plot(g.index, g[m.name], color=m.colour(dark), linewidth=lw, linestyle=style, label=m.name)
+        ax2.plot(dd.index, dd[m.name], color=m.colour(dark), linewidth=1.3, linestyle=style)
+    if data.log_growth:
+        from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
+
+        ax1.set_yscale("log")
+        ax1.yaxis.set_major_locator(FixedLocator(log_ticks(float(g.min().min()), float(g.max().max()))))
+        ax1.yaxis.set_minor_locator(NullLocator())
+        ax1.yaxis.set_major_formatter(FuncFormatter(lambda v, _p: f"{v:g}"))
+    ax1.set_ylabel("Growth of 1" + (" (log scale)" if data.log_growth else ""), fontsize=10)
+    ax2.set_ylabel("Drawdown", fontsize=10)
+    ax2.yaxis.set_major_formatter(_pct_formatter())
+    ax1.tick_params(labelbottom=False)
+    handles, names = ax1.get_legend_handles_labels()
+    ax1.legend(handles, [_wrap_words(n, 26) for n in names], loc="upper left", bbox_to_anchor=(1.02, 1.0),
+               frameon=False, fontsize=9, labelcolor=t["ink2"], labelspacing=0.7)
+    fig.text(0.08, 0.965, "Key portfolios over the estimation window", fontsize=13, color=t["ink"], ha="left", va="top",
+             fontweight="bold")
+    fig.text(0.08, 0.925, "Fixed weights rebalanced every period. In-sample: the weights were chosen with this data, "
+             "so the paths flatter them.", fontsize=8.5, color=t["ink2"], ha="left", va="top")
+    fig.savefig(path, facecolor=t["surface"], format="png")
+    return True
+
+
+def _wrap_words(text: str, width: int) -> str:
+    import textwrap
+
+    return "\n".join(textwrap.wrap(text, width, break_long_words=False)) or text
+
+
+def log_ticks(lo: float, hi: float, target: int = 6) -> list[float]:
+    """Readable ticks for a log axis spanning [lo, hi]: 1, 1.5, 2, 3, 5, 7 times powers of ten."""
+    if not (lo > 0 and hi > lo):
+        return [lo] if lo > 0 else [1.0]
+    mantissas = (1.0, 1.5, 2.0, 3.0, 5.0, 7.0)
+    ticks = []
+    for k in range(int(np.floor(np.log10(lo))) - 1, int(np.ceil(np.log10(hi))) + 1):
+        ticks += [round(m * 10.0**k, 10) for m in mantissas if lo <= m * 10.0**k <= hi]
+    if len(ticks) < 2:
+        return sorted({round(lo, 2), round(hi, 2)})
+    stride = int(np.ceil(len(ticks) / target))
+    return ticks[::stride]
+
+
+def _wrap_parts(text: str, width: int, sep: str = " · ") -> str:
+    """Wrap a ' · '-separated subtitle between its parts rather than inside them."""
+    lines: list[str] = []
+    current = ""
+    for part in text.split(sep):
+        candidate = part if not current else current + sep + part
+        if current and len(candidate) > width:
+            lines.append(current)
+            current = part
+        else:
+            current = candidate
+    if current:
+        lines.append(current)
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- plotly
+
+
+def _esc(s: object) -> str:
+    return html.escape(str(s), quote=True)
+
+
+def _top_weights(p: Portfolio, assets: Sequence[str], k: int = 6) -> str:
+    order = np.argsort(-np.abs(p.weights))
+    rows = [f"{_esc(assets[i])} {p.weights[i]:.1%}" for i in order[:k] if abs(p.weights[i]) >= 0.0005]
+    rest = len(order) - k
+    if rest > 0:
+        rows.append(f"+{rest} more")
+    return "<br>".join(rows)
+
+
+def _hover(p: Portfolio, assets: Sequence[str], title: str) -> str:
+    s = f"Sharpe {p.sharpe:.2f}<br>" if p.sharpe is not None else ""
+    return (f"<b>{_esc(title)}</b><br>Return {p.expected_return:.2%}<br>Volatility {p.volatility:.2%}<br>{s}"
+            f"<br>{_top_weights(p, assets)}")
+
+
+def _layout(fig, t: dict, height: int, x_title: str, y_title: str, x_fmt: str | None = ".0%", y_fmt: str | None = ".0%", **extra):
+    fig.update_layout(
+        template="none", font=dict(family=FONT, color=t["ink"], size=12),
+        paper_bgcolor=t["surface"], plot_bgcolor=t["surface"], height=height,
+        margin=dict(l=70, r=30, t=30, b=60),
+        legend=dict(orientation="h", yanchor="top", y=-0.16, x=0, font=dict(color=t["ink2"], size=11)),
+        xaxis=dict(title=dict(text=x_title, font=dict(color=t["ink2"])), tickformat=x_fmt, gridcolor=t["grid"],
+                   linecolor=t["axis"], zeroline=False, tickfont=dict(color=t["ink2"])),
+        yaxis=dict(title=dict(text=y_title, font=dict(color=t["ink2"])), tickformat=y_fmt, gridcolor=t["grid"],
+                   linecolor=t["axis"], zeroline=False, tickfont=dict(color=t["ink2"])),
+        hoverlabel=dict(bgcolor=t["surface"], bordercolor=t["axis"], font=dict(color=t["ink"], family=FONT)),
+    )
+    if extra:
+        fig.update_layout(**extra)
+    return fig
+
+
+def frontier_plotly(data: ChartData, height: int = 560, dark: bool = False, selectable: bool = False):
+    """Interactive frontier. The efficient-frontier trace carries ``customdata`` = point index,
+    so a click selection in the web app maps back to ``data.frontier.efficient[index]``."""
+    import plotly.graph_objects as go
+
+    t = DARK if dark else LIGHT
+    f = data.frontier
+    box = _limits(data)
+    fig = go.Figure()
+    if data.cloud.size:
+        if data.color_cloud_by_sharpe:
+            fig.add_trace(go.Scatter(
+                x=data.cloud[:, 0], y=data.cloud[:, 1], mode="markers", name="Random feasible portfolios",
+                marker=dict(size=4, color=_cloud_sharpe(data), colorscale=SEQUENTIAL[::-1] if dark else SEQUENTIAL, opacity=0.8, showscale=True,
+                            colorbar=dict(title=dict(text="Sharpe", font=dict(color=t["ink2"])), thickness=12,
+                                          tickfont=dict(color=t["ink2"]), outlinewidth=0)),
+                hoverinfo="skip", meta={"role": "cloud-sharpe"},
+            ))
+        else:
+            fig.add_trace(go.Scatter(
+                x=data.cloud[:, 0], y=data.cloud[:, 1], mode="markers", name="Random feasible portfolios",
+                marker=dict(size=4, color=t["cloud"], opacity=0.55), hoverinfo="skip", meta={"role": "cloud"},
+            ))
+    if f.inefficient:
+        x, y = _points([f.gmv, *f.inefficient])
+        fig.add_trace(go.Scatter(
+            x=x, y=y, mode="lines", name="Inefficient branch", line=dict(color=t["series1"], width=1.5, dash="dot"),
+            opacity=0.75, hoverinfo="skip", meta={"role": "series1"},
+        ))
+    if data.unconstrained is not None:
+        (_, xh), (yl, yh) = box
+        shown = [p for p in data.unconstrained.efficient if p.volatility <= xh and yl <= p.expected_return <= yh]
+        x, y = _points(shown)
+        fig.add_trace(go.Scatter(
+            x=x, y=y, mode="lines", name="Unconstrained frontier (shorts allowed)",
+            line=dict(color=t["series3"], width=1.5, dash="dash"),
+            text=[_hover(p, data.unconstrained.assets, "Unconstrained frontier") for p in shown],
+            hovertemplate="%{text}<extra></extra>", meta={"role": "series3"},
+        ))
+    x, y = _points(f.efficient)
+    fig.add_trace(go.Scatter(
+        x=x, y=y, mode="lines", line=dict(color=t["surface"], width=6), hoverinfo="skip", showlegend=False,
+        meta={"role": "surface"},
+    ))
+    frontier_curve = len(fig.data)
+    fig.add_trace(go.Scatter(
+        x=x, y=y, mode="lines+markers", name="Efficient frontier",
+        line=dict(color=t["series1"], width=2.2),
+        marker=dict(size=7, color=t["series1"], opacity=0.0),
+        customdata=list(range(len(f.efficient))),
+        text=[_hover(p, f.assets, "Efficient portfolio") for p in f.efficient],
+        hovertemplate="%{text}<extra></extra>", meta={"role": "series1", "frontier": True},
+    ))
+    cml = _cml_segment(f, box) if data.show_cml else None
+    if cml is not None:
+        fig.add_trace(go.Scatter(
+            x=cml[0], y=cml[1], mode="lines", name="Capital market line", line=dict(color=t["ink2"], width=1),
+            hoverinfo="skip", meta={"role": "ink2"},
+        ))
+    marked = marked_portfolios(data)
+    sizes = [{"tangency": 18, "gmv": 13, "selected": 22}.get(m.role, 12) for m in marked]
+    items = []  # (x, y, text, side, required, marker px)
+    if data.show_assets:
+        items += [(v, mu, a, "right", True, 10) for a, v, mu in zip(data.inputs.assets, data.inputs.vol, data.inputs.mu)]
+    items += [(m.portfolio.volatility, m.portfolio.expected_return, m.short(),
+               "left" if m.role in ("gmv", "tangency") else "right", m.role in ("gmv", "tangency", "selected"), sz)
+              for m, sz in zip(marked, sizes)]
+    (bx0, bx1), (by0, by1) = box
+    folded = _fold_near(items, lambda a, b: ((a - bx0) / ((bx1 - bx0) or 1) * 860, (b - by0) / ((by1 - by0) or 1) * 430), 12)
+    items = [(*it[:2], txt or "", *it[3:]) for it, txt in zip(items, folded)]
+    positions = _plotly_text_positions(items, [(p.volatility, p.expected_return) for p in f.efficient], box)
+    positions = [pos if txt is not None else None for pos, txt in zip(positions, folded)]
+    n_assets = len(data.inputs.assets) if data.show_assets else 0
+    if data.show_assets:
+        texts = []
+        for a, m, v in zip(data.inputs.assets, data.inputs.mu, data.inputs.vol):
+            name = data.names.get(a, a)
+            texts.append(f"<b>{_esc(a)}</b><br>{_esc(name)}<br>Return {m:.2%}<br>Volatility {v:.2%}")
+        fig.add_trace(go.Scatter(
+            x=data.inputs.vol, y=data.inputs.mu, mode="markers+text", name="Individual assets",
+            text=[_esc(a) for a in data.inputs.assets], textposition=[pos or "middle right" for pos in positions[:n_assets]],
+            textfont=dict(color=t["ink"], size=12), customdata=texts, hovertemplate="%{customdata}<extra></extra>",
+            marker=dict(size=10, color=t["ink"], line=dict(color=t["surface"], width=2)), meta={"role": "ink"},
+        ))
+    curve_map: dict[str, str] = {}  # trace index -> marked portfolio name, for click selection in the app
+    for m, size, pos, item in zip(marked, sizes, positions[n_assets:], items[n_assets:]):
+        curve_map[str(len(fig.data))] = m.name
+        p = m.portfolio
+        marker = dict(symbol=ROLE_SYMBOL[m.role][0], size=size, color=m.colour(dark))
+        if m.role in HOLLOW:
+            marker["line"] = dict(width=2.5 if m.role == "selected" else 2)
+        else:
+            marker["line"] = dict(color=t["surface"], width=1.5)
+        fig.add_trace(go.Scatter(
+            x=[p.volatility], y=[p.expected_return], mode="markers+text", name=_esc(m.name),
+            text=[_esc(item[2]) if pos else ""], textposition=pos or "middle right",
+            textfont=dict(color=t["ink"], size=12), marker=marker,
+            customdata=[_hover(p, f.assets, m.name)],
+            hovertemplate="%{customdata}<extra></extra>", meta={"role": m.colour_role(), "ring": m.role in HOLLOW},
+        ))
+    if selectable:
+        # Click selection in the web app: the clicked frontier point turns visible and nothing else dims.
+        for i, tr in enumerate(fig.data):
+            if "markers" not in (tr.mode or ""):
+                continue
+            if i == frontier_curve:
+                tr.update(selected=dict(marker=dict(opacity=1.0, size=13, color=t["ink"])),
+                          unselected=dict(marker=dict(opacity=0.0)))
+            else:
+                base = tr.marker.opacity if tr.marker.opacity is not None else 1.0
+                tr.update(unselected=dict(marker=dict(opacity=base), textfont=dict(color=t["ink"])))
+    (x0, x1), (y0, y1) = box
+    _layout(fig, t, height, "Volatility (annualised standard deviation)", "Expected return (annualised)",
+            hovermode="closest", hoverdistance=24, margin=dict(l=70, r=30, t=20, b=60))
+    fig.update_layout(xaxis=dict(range=[x0, x1]), yaxis=dict(range=[y0, y1]),
+                      meta={"marked": curve_map, "frontier_curve": frontier_curve})
+    return fig
+
+
+def marked_lookup(data: ChartData) -> dict[str, Portfolio]:
+    """Marked portfolios of the frontier chart by trace name (see ``layout.meta`` of ``frontier_plotly``)."""
+    return {m.name: m.portfolio for m in marked_portfolios(data)}
+
+
+def asset_growth_plotly(data: ChartData, height: int = 420, dark: bool = False):
+    """Growth of 1 for each asset over the estimation window (log scale), one colour per asset."""
+    import plotly.graph_objects as go
+
+    if data.returns is None or data.returns.empty:
+        return None
+    t = DARK if dark else LIGHT
+    slots = SLOTS_DARK if dark else SLOTS_LIGHT
+    fig = go.Figure()
+    for i, a in enumerate(data.inputs.assets):
+        g = growth(data.returns[a])
+        coloured = i < MAX_SLOTS - 1 or len(data.inputs.assets) <= MAX_SLOTS
+        colour, role = (slots[i], f"slot{i}") if coloured else (t["other"], "other")
+        fig.add_trace(go.Scatter(
+            x=g.index, y=g.values, mode="lines", name=_esc(a), line=dict(color=colour, width=1.8),
+            hovertemplate=f"{_esc(a)} %{{y:.3f}}<extra></extra>", meta={"role": role},
+        ))
+    _layout(fig, t, height, "", "Growth of 1" + (" (log scale)" if data.log_growth else ""), None, None,
+            hovermode="x unified")
+    if data.log_growth:
+        values = [v for tr in fig.data for v in tr.y]
+        _log_axis(fig, float(min(values)), float(max(values)))
+    return fig
+
+
+_PLOTLY_POS = {
+    (1, 0): "middle right", (-1, 0): "middle left", (0, 1): "top center", (0, -1): "bottom center",
+    (1, 1): "top right", (1, -1): "bottom right", (-1, 1): "top left", (-1, -1): "bottom left",
+}
+
+
+def _plotly_text_positions(items, line_points, box, width: float = 860.0, height: float = 430.0) -> list[str | None]:
+    """Choose a Plotly ``textposition`` per label so labels avoid each other, markers and the frontier.
+
+    The plot size is not known in advance (the chart is responsive), so the test uses a
+    conservative estimate of the plot area. ``None`` means no free position for an optional label:
+    it is left out on the chart and still named in the legend and the hover.
+    """
+    (x0, x1), (y0, y1) = box
+    sx_ = width / ((x1 - x0) or 1.0)
+    sy_ = height / ((y1 - y0) or 1.0)
+
+    def px(x, y):
+        return (x - x0) * sx_, (y - y0) * sy_
+
+    blocked = []
+    for x, y in line_points:
+        cx, cy = px(x, y)
+        blocked.append((cx - 2, cy - 2, cx + 2, cy + 2))
+    for x, y, _t, _s, _r, size in items:
+        cx, cy = px(x, y)
+        r = size / 2 + 1
+        blocked.append((cx - r, cy - r, cx + r, cy + r))
+    placed = []
+    out: list[str | None] = [None] * len(items)
+    order = sorted(range(len(items)), key=lambda i: (not items[i][4], -items[i][1]))
+    for i in order:
+        x, y, text, side, required, size = items[i]
+        cx, cy = px(x, y)
+        w, h = 7.0 * len(text) + 4, 16.0
+        d = size / 2 + 3
+        for sx, sy in _SIDES[side]:
+            bx0 = cx + d if sx > 0 else (cx - d - w if sx < 0 else cx - w / 2)
+            by0 = cy + d if sy > 0 else (cy - d - h if sy < 0 else cy - h / 2)
+            b = (bx0, by0, bx0 + w, by0 + h)
+            if b[0] < 0 or b[2] > width or b[1] < 0 or b[3] > height:
+                continue
+            if all(b[2] <= o[0] or o[2] <= b[0] or b[3] <= o[1] or o[3] <= b[1] for o in (*blocked, *placed)):
+                out[i] = _PLOTLY_POS[(sx, sy)]
+                placed.append(b)
+                break
+        if out[i] is None and required:
+            out[i] = "middle right" if side == "right" else "middle left"
+    return out
+
+
+def _stack_plotly(data: ChartData, labels, matrix, has_neg: bool, y_title: str, height: int, dark: bool = False):
+    import plotly.graph_objects as go
+
+    t = DARK if dark else LIGHT
+    slots = SLOTS_DARK if dark else SLOTS_LIGHT
+    x = np.array([p.volatility for p in data.frontier.efficient])
+    fig = go.Figure()
+    for j, lab in enumerate(labels):
+        other = lab.startswith("Other (")
+        role = "other" if other else f"slot{j}"
+        colour = t["other"] if other else slots[j]
+        if has_neg:
+            fig.add_trace(go.Scatter(
+                x=x, y=matrix[:, j], mode="lines", name=_esc(lab), line=dict(color=colour, width=2),
+                hovertemplate=f"{_esc(lab)} %{{y:.1%}}<extra></extra>", meta={"role": role},
+            ))
+        else:
+            fig.add_trace(go.Scatter(
+                x=x, y=np.clip(matrix[:, j], 0.0, None), customdata=matrix[:, j], mode="lines", name=_esc(lab),
+                stackgroup="stack", line=dict(color=t["surface"], width=1.2), fillcolor=colour,
+                hovertemplate=f"{_esc(lab)} %{{customdata:.1%}}<extra></extra>", meta={"role": role, "fill": True},
+            ))
+    f = data.frontier
+    shapes, notes = [], []
+    marks = [(f.gmv.volatility, "GMV")]
+    if f.tangency is not None and len(x) >= 2 and x.min() - 1e-12 <= f.tangency.volatility <= x.max() + 1e-12:
+        marks.append((f.tangency.volatility, "Max Sharpe"))
+    for vx, lab in marks:
+        shapes.append(dict(type="line", x0=vx, x1=vx, y0=0, y1=1, yref="paper", line=dict(color=t["ink"], width=1)))
+        notes.append(dict(x=vx, y=1, yref="paper", text=lab, showarrow=False, xanchor="left", yanchor="bottom",
+                          font=dict(color=t["ink"], size=11)))
+    _layout(fig, t, height, "Volatility of the frontier portfolio", y_title, hovermode="x unified",
+            shapes=shapes, annotations=notes)
+    fig.update_layout(yaxis=dict(range=None if has_neg else [0, 1], zeroline=has_neg, zerolinecolor=t["axis"]),
+                      legend=dict(traceorder="normal"))
+    return fig
+
+
+def weights_plotly(data: ChartData, height: int = 420, dark: bool = False):
+    labels, w, has_short = weight_series(data)
+    return _stack_plotly(data, labels, w, has_short, "Weight", height, dark)
+
+
+def risk_plotly(data: ChartData, height: int = 420, dark: bool = False):
+    labels, rc, has_neg = risk_series(data)
+    return _stack_plotly(data, labels, rc, has_neg, "Share of variance", height, dark)
+
+
+def correlation_plotly(data: ChartData, height: int | None = None, dark: bool = False):
+    import plotly.graph_objects as go
+
+    t = DARK if dark else LIGHT
+    assets = [_esc(a) for a in data.inputs.assets]
+    corr = data.inputs.corr
+    n = len(assets)
+    text = [[f"{(round(v, 2) or 0.0):.2f}" for v in row] for row in corr]
+    fig = go.Figure(go.Heatmap(
+        z=corr, x=assets, y=assets, zmin=-1, zmax=1, colorscale=DIVERGING_DARK if dark else DIVERGING_LIGHT, text=text,
+        texttemplate="%{text}" if n <= 20 else None, hovertemplate="%{y} and %{x}: %{z:.2f}<extra></extra>",
+        colorbar=dict(thickness=12, tickfont=dict(color=t["ink2"]), outlinewidth=0), meta={"role": "corr"},
+    ))
+    _layout(fig, t, height or int(min(max(360, 38 * n + 140), 900)), "", "", None, None,
+            margin=dict(l=90, r=30, t=20, b=90))
+    fig.update_layout(yaxis=dict(autorange="reversed", gridcolor="rgba(0,0,0,0)"), xaxis=dict(gridcolor="rgba(0,0,0,0)"))
+    return fig
+
+
+def growth_plotly(data: ChartData, height: int = 440, include_assets: bool = False, dark: bool = False):
+    import plotly.graph_objects as go
+
+    frames = history_frames(data)
+    if frames is None:
+        return None
+    g, _, marked = frames
+    t = DARK if dark else LIGHT
+    fig = go.Figure()
+    if include_assets:
+        rets = data.returns[list(data.inputs.assets)]
+        for a in data.inputs.assets:
+            ga = growth(rets[a])
+            fig.add_trace(go.Scatter(x=ga.index, y=ga.values, mode="lines", name=_esc(a), line=dict(color=t["cloud"], width=1),
+                                     hovertemplate=f"{_esc(a)} %{{y:.2f}}<extra></extra>", meta={"role": "cloud"},
+                                     legendgroup="assets", showlegend=False))
+    dash_i = 0
+    for m in marked:
+        dash = "solid"
+        if m.role == "custom":
+            dash = CUSTOM_DASHES[dash_i % len(CUSTOM_DASHES)]
+            dash_i += 1
+        width = 2.4 if m.role in ("gmv", "tangency", "custom", "selected") else 1.6
+        fig.add_trace(go.Scatter(
+            x=g.index, y=g[m.name], mode="lines", name=_esc(m.name), line=dict(color=m.colour(dark), width=width, dash=dash),
+            hovertemplate=f"{_esc(m.name)} %{{y:.3f}}<extra></extra>", meta={"role": m.colour_role()},
+        ))
+    _layout(fig, t, height, "", "Growth of 1" + (" (log scale)" if data.log_growth else ""), None, None,
+            hovermode="x unified")
+    if data.log_growth:
+        _log_axis(fig, float(g.min().min()), float(g.max().max()))
+    return fig
+
+
+def _log_axis(fig, lo: float, hi: float) -> None:
+    ticks = log_ticks(lo, hi)
+    fig.update_layout(yaxis=dict(type="log", tickvals=ticks, ticktext=[f"{v:g}" for v in ticks]))
+
+
+def drawdown_plotly(data: ChartData, height: int = 300, dark: bool = False):
+    import plotly.graph_objects as go
+
+    frames = history_frames(data)
+    if frames is None:
+        return None
+    _, dd, marked = frames
+    t = DARK if dark else LIGHT
+    fig = go.Figure()
+    dash_i = 0
+    for m in marked:
+        dash = "solid"
+        if m.role == "custom":
+            dash = CUSTOM_DASHES[dash_i % len(CUSTOM_DASHES)]
+            dash_i += 1
+        fig.add_trace(go.Scatter(
+            x=dd.index, y=dd[m.name], mode="lines", name=_esc(m.name), line=dict(color=m.colour(dark), width=1.6, dash=dash),
+            hovertemplate=f"{_esc(m.name)} %{{y:.1%}}<extra></extra>", meta={"role": m.colour_role()},
+        ))
+    _layout(fig, t, height, "", "Drawdown", None, ".0%", hovermode="x unified")
+    return fig
+
+
+def composition_plotly(p: Portfolio, inputs: MarketInputs, title: str = "", height: int | None = None, dark: bool = False):
+    """Weights and risk contributions of one portfolio, side by side per asset."""
+    import plotly.graph_objects as go
+
+    t = DARK if dark else LIGHT
+    slots = SLOTS_DARK if dark else SLOTS_LIGHT
+    assets = [_esc(a) for a in inputs.assets]
+    rc = risk_contributions(p.weights, inputs.cov)
+    fig = go.Figure()
+    fig.add_trace(go.Bar(y=assets, x=p.weights, orientation="h", name="Weight", marker=dict(color=slots[0]),
+                         hovertemplate="%{y}: weight %{x:.1%}<extra></extra>", meta={"role": "slot0"}))
+    fig.add_trace(go.Bar(y=assets, x=rc, orientation="h", name="Risk contribution", marker=dict(color=slots[1]),
+                         hovertemplate="%{y}: %{x:.1%} of variance<extra></extra>", meta={"role": "slot1"}))
+    _layout(fig, t, height or int(max(260, 34 * len(assets) + 110)), "Share of the portfolio", "", ".0%", None,
+            barmode="group", bargap=0.25, bargroupgap=0.08, title=dict(text=_esc(title), font=dict(size=14)) if title else None,
+            margin=dict(l=90, r=30, t=40 if title else 20, b=60))
+    fig.update_layout(yaxis=dict(autorange="reversed", gridcolor="rgba(0,0,0,0)"))
+    return fig
+
+
+_THEME_JS = """
+(function () {
+  var THEMES = %(themes)s;
+  var SLOTS = %(slots)s;
+  function colour(theme, role) {
+    if (role && role.indexOf('slot') === 0) return SLOTS[theme][parseInt(role.slice(4), 10)];
+    return THEMES[theme][role];
+  }
+  function apply(theme) {
+    var t = THEMES[theme];
+    document.documentElement.setAttribute('data-applied-theme', theme);
+    document.querySelectorAll('.js-plotly-plot').forEach(function (gd) {
+      var layout = {
+        paper_bgcolor: t.surface, plot_bgcolor: t.surface, 'font.color': t.ink,
+        'xaxis.gridcolor': t.grid, 'yaxis.gridcolor': t.grid, 'xaxis.linecolor': t.axis, 'yaxis.linecolor': t.axis,
+        'xaxis.tickfont.color': t.ink2, 'yaxis.tickfont.color': t.ink2,
+        'xaxis.title.font.color': t.ink2, 'yaxis.title.font.color': t.ink2, 'legend.font.color': t.ink2,
+        'yaxis.zerolinecolor': t.axis,
+        'hoverlabel.bgcolor': t.surface, 'hoverlabel.bordercolor': t.axis, 'hoverlabel.font.color': t.ink
+      };
+      (gd.layout.shapes || []).forEach(function (_, i) { layout['shapes[' + i + '].line.color'] = t.ink; });
+      (gd.layout.annotations || []).forEach(function (_, i) { layout['annotations[' + i + '].font.color'] = t.ink; });
+      Plotly.relayout(gd, layout);
+      gd.data.forEach(function (tr, i) {
+        var m = tr.meta || {};
+        if (m.role === 'corr') { Plotly.restyle(gd, {colorscale: [t.corr]}, [i]); return; }
+        if (m.role === 'cloud-sharpe') return;
+        var c = colour(theme, m.role); if (!c) return;
+        var u = {};
+        if (m.fill) { u['fillcolor'] = c; u['line.color'] = t.surface; }
+        else {
+          if (tr.line && tr.mode && tr.mode.indexOf('lines') >= 0) u['line.color'] = c;
+          if (tr.marker) {
+            u['marker.color'] = c;
+            if (tr.marker.line && !m.ring) u['marker.line.color'] = t.surface;
+          }
+          if (tr.textfont) u['textfont.color'] = t.ink;
+        }
+        Plotly.restyle(gd, u, [i]);
+      });
+    });
+  }
+  function current() {
+    var forced = document.documentElement.getAttribute('data-theme');
+    if (forced === 'light' || forced === 'dark') return forced;
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  window.efrontierSetTheme = function (mode) {
+    if (mode === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', mode);
+    apply(current());
+    var b = document.getElementById('theme-label'); if (b) b.textContent = mode;
+  };
+  window.addEventListener('load', function () { apply(current()); });
+  if (window.matchMedia) {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () { apply(current()); });
+  }
+})();
+"""
+
+_CSS = """
+:root { color-scheme: light; --surface:#ffffff; --page:#f9f9f9; --ink:#191919; --ink2:#666666; --grid:#e7e7e7;
+        --border:rgba(11,11,11,0.10); --warn:#7a5600; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) {
+  color-scheme: dark; --surface:#191919; --page:#0b0b0b; --ink:#efefef; --ink2:#9c9c9c; --grid:#303030;
+  --border:rgba(255,255,255,0.10); --warn:#fbb315; } }
+:root[data-theme="dark"] { color-scheme: dark; --surface:#191919; --page:#0b0b0b; --ink:#efefef; --ink2:#9c9c9c;
+  --grid:#303030; --border:rgba(255,255,255,0.10); --warn:#fbb315; }
+body { margin:0; background:var(--page); color:var(--ink); font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { max-width:1120px; margin:0 auto; padding:28px 20px 48px; }
+h1 { font-size:24px; font-weight:600; margin:0 0 6px; }
+h2 { font-size:17px; font-weight:600; margin:30px 0 10px; }
+.sub { color:var(--ink2); font-size:14px; margin:0 0 18px; line-height:1.5; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin:14px 0; }
+table { border-collapse:collapse; width:100%; font-size:13px; }
+th, td { text-align:right; padding:6px 10px; border-bottom:1px solid var(--grid); font-variant-numeric:tabular-nums; }
+th:first-child, td:first-child, td.l, th.l { text-align:left; }
+th { color:var(--ink2); font-weight:600; }
+.scroll { overflow-x:auto; }
+ul.warn { margin:0; padding-left:20px; } ul.warn li { margin:4px 0; }
+.icon { color:var(--warn); font-weight:700; margin-right:4px; }
+footer { color:var(--ink2); font-size:12px; margin-top:30px; }
+details summary { cursor:pointer; color:var(--ink2); margin:8px 0; }
+td.nw, th.nw { white-space:nowrap; }
+.note { color:var(--ink2); font-size:13px; margin:4px 0 10px; }
+.theme { float:right; font-size:12px; color:var(--ink2); }
+.theme button { font:inherit; color:var(--ink); background:var(--surface); border:1px solid var(--border);
+  border-radius:6px; padding:3px 8px; margin-left:4px; cursor:pointer; }
+"""
+
+
+def _table(headers: Sequence[str], rows: Sequence[Sequence[object]], left_cols: int = 1,
+           nowrap: Sequence[int] = ()) -> str:
+    def cls(i: int) -> str:
+        return " ".join(c for c, on in (("l", i < left_cols), ("nw", i in nowrap)) if on)
+
+    th = "".join(f'<th class="{cls(i)}">{_esc(h)}</th>' for i, h in enumerate(headers))
+    body = []
+    for r in rows:
+        tds = "".join(f'<td class="{cls(i)}">{_esc(c)}</td>' for i, c in enumerate(r))
+        body.append(f"<tr>{tds}</tr>")
+    return f'<div class="scroll"><table><thead><tr>{th}</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
+
+
+def _fmt(v, kind: str = "pct") -> str:
+    if v is None or (isinstance(v, float) and not np.isfinite(v)):
+        return ""
+    if kind == "pct":
+        return f"{v:.2%}"
+    if kind == "num":
+        return f"{v:.2f}"
+    if kind == "bool":
+        return "yes" if v else "no"
+    return str(v)
+
+
+def html_report(data: ChartData, *, extra_rows: dict | None = None, warnings: Sequence[str] = (),
+                notes: dict[str, list[str]] | None = None, plotlyjs: str = "embed",
+                analytics: Sequence | None = None, asset_stats: pd.DataFrame | None = None) -> str:
+    """A self-contained interactive HTML page: all charts, input and portfolio tables, warnings."""
+    import plotly.offline as po
+
+    f = data.frontier
+    assets = list(f.assets)
+    cfg = {"displaylogo": False, "responsive": True, "modeBarButtonsToRemove": ["lasso2d", "select2d"]}
+
+    def div(fig, div_id):
+        return "" if fig is None else fig.to_html(full_html=False, include_plotlyjs=False, div_id=div_id, config=cfg)
+
+    charts = {
+        "frontier": div(frontier_plotly(data), "frontier"),
+        "weights": div(weights_plotly(data), "weights"),
+        "risk": div(risk_plotly(data), "risk"),
+        "corr": div(correlation_plotly(data), "corr"),
+        "growth": div(growth_plotly(data), "growth"),
+        "drawdown": div(drawdown_plotly(data), "drawdown"),
+    }
+    if plotlyjs == "cdn":
+        lib = f'<script src="https://cdn.plot.ly/plotly-{po.get_plotlyjs_version()}.min.js" charset="utf-8"></script>'
+    else:
+        lib = f"<script>{po.get_plotlyjs()}</script>"
+    extra = extra_rows or {}
+    stats = asset_stats if asset_stats is not None else pd.DataFrame(index=assets)
+    asset_rows = []
+    for i, a in enumerate(assets):
+        info = extra.get(a, {})
+        st = stats.loc[a] if a in stats.index else pd.Series(dtype=float)
+        asset_rows.append([
+            a, info.get("name", data.names.get(a, a)), info.get("source", ""), info.get("currency", ""),
+            _fmt(data.inputs.mu[i]), _fmt(data.inputs.vol[i]), _fmt(st.get("sharpe"), "num"),
+            _fmt(st.get("max_drawdown")), _fmt(st.get("skewness"), "num"), info.get("history", ""),
+        ])
+    metric_rows, weight_rows = [], []
+    for a in analytics or []:
+        h = a.history
+        metric_rows.append([
+            a.label, _fmt(a.expected_return), _fmt(a.volatility), _fmt(a.sharpe, "num"), _fmt(a.var_95), _fmt(a.es_95),
+            _fmt(a.diversification_ratio, "num"), _fmt(a.effective_n, "num"), _fmt(h.get("realised_cagr")),
+            _fmt(h.get("max_drawdown")), _fmt(h.get("sortino"), "num"),
+            "" if a.within_constraints is None else _fmt(a.within_constraints, "bool"),
+        ])
+        weight_rows.append([a.label, *[f"{a.weights[x]:.1%}" for x in assets]])
+        weight_rows.append([f"{a.label}: risk", *[f"{a.risk_contributions[x]:.1%}" for x in assets]])
+    frontier_rows = [[f"{p.expected_return:.2%}", f"{p.volatility:.2%}", "" if p.sharpe is None else f"{p.sharpe:.2f}",
+                      *[f"{x:.1%}" for x in p.weights]] for p in f.efficient]
+    warn_html = ""
+    all_notes = [f"{k}: {n}" for k, ns in (notes or {}).items() for n in ns]
+    if warnings or all_notes:
+        items = "".join(f'<li><span class="icon">!</span>{_esc(w)}</li>' for w in warnings)
+        items += "".join(f"<li>{_esc(n)}</li>" for n in all_notes)
+        warn_html = f'<h2>Warnings and data notes</h2><div class="card"><ul class="warn">{items}</ul></div>'
+    history_html = ""
+    if charts["growth"]:
+        history_html = f"""<h2>Key portfolios over the estimation window</h2>
+<p class="sub">Growth of 1 and drawdowns with fixed weights rebalanced every period. In-sample: the weights were chosen with this same data, so these paths flatter the optimised portfolios.</p>
+<div class="card">{charts["growth"]}</div><div class="card">{charts["drawdown"]}</div>"""
+    metrics_html = ""
+    if metric_rows:
+        metrics_html = f"""<h2>Key portfolios</h2>
+<p class="note">VaR and ES: one-year 95% value at risk and expected shortfall under a normal model, as losses (a negative value means a gain even in that bad case). Diversification ratio: weighted asset volatility over portfolio volatility. Effective N: 1 / sum of squared weights. Realised CAGR, maximum drawdown and Sortino ratio are in-sample.</p>
+<div class="card">{_table(["Portfolio", "Return", "Volatility", "Sharpe", "VaR 95%", "ES 95%", "Div. ratio", "Effective N", "Realised CAGR", "Max drawdown", "Sortino", "Within limits"], metric_rows)}</div>
+<details><summary>Weights and risk contributions of the key portfolios</summary><div class="card">{_table(["Portfolio", *assets], weight_rows)}</div></details>"""
+    themes = json.dumps({"light": LIGHT, "dark": DARK})
+    slots = json.dumps({"light": SLOTS_LIGHT + [OTHER_LIGHT], "dark": SLOTS_DARK + [OTHER_DARK]})
+    corr_rows = [[a, *[f"{(round(data.inputs.corr[i, j], 2) or 0.0):.2f}" for j in range(len(assets))]] for i, a in enumerate(assets)]
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{_esc(data.title)}</title><style>{_CSS}</style>{lib}</head>
+<body><main>
+<div class="theme">Theme: <span id="theme-label">auto</span>
+<button onclick="efrontierSetTheme('auto')">Auto</button><button onclick="efrontierSetTheme('light')">Light</button><button onclick="efrontierSetTheme('dark')">Dark</button></div>
+<h1>{_esc(data.title)}</h1>
+<p class="sub">{_esc(data.subtitle)}</p>
+<div class="card">{charts["frontier"]}</div>
+<h2>Allocation along the efficient frontier</h2>
+<p class="sub">Weights of each frontier portfolio, from the GMV (left) to the highest-return end (right). Hover for exact weights.</p>
+<div class="card">{charts["weights"]}</div>
+<h2>Risk contributions along the efficient frontier</h2>
+<p class="sub">Share of each frontier portfolio's variance that comes from each asset; compare with the weights above.</p>
+<div class="card">{charts["risk"]}</div>
+{metrics_html}
+<h2>Asset inputs</h2>
+<div class="card">{_table(["Key", "Name", "Source", "Currency", "Expected return", "Volatility", "Sharpe", "Max drawdown", "Skewness", "History"], asset_rows, 4, nowrap=(9,))}</div>
+<h2>Correlation matrix</h2>
+<div class="card">{charts["corr"]}</div>
+<details><summary>Correlation values as a table</summary><div class="card">{_table(["", *assets], corr_rows)}</div></details>
+{history_html}
+{warn_html}
+<details><summary>Frontier points ({len(f.efficient)})</summary><div class="card">{_table(["Return", "Volatility", "Sharpe", *assets], frontier_rows, 0)}</div></details>
+<footer>{_esc(data.footnote)}. Returns and volatilities are annualised. Expected returns estimated from history are noisy; treat the frontier as an estimate, not a forecast.</footer>
+</main>
+<script>{_THEME_JS % {"themes": themes, "slots": slots}}</script>
+</body></html>
+"""

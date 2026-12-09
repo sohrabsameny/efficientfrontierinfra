@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+
+# Secrets: never commit keys
+.env
+.streamlit/secrets.toml
+
+# Your registry, imported data and price cache (private to you; export a bundle to share assets)
+.efrontier/
+
+# Run outputs
+runs/
+
+# Editors and systems
+.DS_Store
+.idea/
+.vscode/

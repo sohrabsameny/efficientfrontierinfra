@@ -1,0 +1,261 @@
+# efrontier v0.2: efficient frontier infrastructure
+
+[![tests](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml/badge.svg)](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml)
+
+Builds and plots the **efficient frontier** (expected return against standard deviation) for any
+set of assets: market data, your own price or return series, or assumptions you type in. It
+estimates annualised expected returns and covariances, solves the mean-variance problem under your
+limits, compares the result with reference and your own portfolios, and produces interactive and
+static charts with machine-readable reports.
+
+New assets can also be described in plain words ("Emaar Properties", "the Arbitrum token"): with a
+Claude or OpenRouter key, an LLM agent identifies the instrument and the data source. Prices always
+come from the market-data APIs or from your files, never from the model.
+
+```
+assets ──> registry · your own data · LLM resolver ──> price sources + cache ──> currency conversion
+       ──> estimation (returns, mean, covariance) ──> optimiser (closed form or QP) + analytics
+       ──> charts (PNG, HTML) + reports (CSV, JSON) ──> web app · CLI · REST API · Python
+```
+
+## The web app
+
+Run it locally with `efrontier web`, or deploy it on Streamlit Community Cloud (below). Pages:
+
+* **Frontier**: choose assets and settings (history, frequency, estimators, risk-free rate,
+  long-only or short selling, weight caps, per-asset limits, group limits, your own expected
+  returns, your own portfolios), compute, and explore nine tabs: the frontier (click any point to
+  see its weights and risk), allocation and risk contributions along the frontier, correlation
+  heatmap, in-sample history and drawdowns, a table of key portfolios with risk measures, asset
+  statistics, an explorer (target return, target volatility, risk aversion or your own weights)
+  and downloads (HTML report, CSV tables, JSON, YAML configuration, PNG charts).
+* **Direct inputs**: a frontier from expected returns, volatilities and correlations you type in.
+* **Add assets**: your own data (CSV, Excel or pasted rows, with a live preview), a market symbol
+  (Yahoo Finance, CoinGecko, Binance, with search), or a description resolved by an LLM.
+* **Your assets**: preview, remove, export and import your assets as one JSON bundle.
+* **Guide**: how to add your own data, and how every number is computed.
+
+The app follows the visitor's light or dark setting, and so do the charts.
+
+**Public mode** (the default for `streamlit run streamlit_app.py`, used on Community Cloud): each
+browser session has its own asset list and imported data, in memory only. Nothing a visitor adds
+is written to disk or seen by anyone else, and a reload starts afresh (export a bundle to keep your
+assets). Visitors who want the LLM paste their own key; it is used only for that session's
+requests and never saved or logged, and keys in the server environment are never used. The `csv`
+source, which reads files on the server, is off. **Local mode** (`efrontier web`) keeps your
+registry and data in `EFRONTIER_HOME` and may take LLM keys from the environment.
+
+## Install
+
+Python 3.10 or newer (tested on 3.10, 3.12 and 3.14).
+
+```bash
+git clone https://github.com/sohrabsameny/efficientfrontierinfra.git
+cd efficientfrontierinfra
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[all,dev]"      # core + REST API + web app + tests
+efrontier web                    # http://127.0.0.1:8501
+```
+
+`pip install -e .` installs the core and the command line only.
+
+## Quick start on the command line
+
+```bash
+# Four built-in assets, weekly returns over 5 years, 4% risk-free rate
+efrontier frontier SPY AGG GLD BTC --rf 0.04 --frequency weekly --covariance ledoit_wolf
+
+# Full configurations (see configs/)
+efrontier run configs/example_long_only.yaml
+efrontier run configs/example_own_data.yaml     # market assets plus a fund of your own
+efrontier run configs/example_moments.yaml      # your own assumptions, no market data
+```
+
+Each run writes a timestamped folder under `runs/` (the version is in every file name):
+
+| File | Content |
+| --- | --- |
+| `frontier_v0.2.html` | Interactive report with every chart and table (light and dark themes, works offline) |
+| `frontier_v0.2.png` | Frontier with assets, GMV, maximum Sharpe, reference and your portfolios, capital market line |
+| `weights_v0.2.png`, `risk_v0.2.png` | Weights and risk contributions along the efficient frontier |
+| `correlation_v0.2.png` | Correlation heatmap |
+| `history_v0.2.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
+| `frontier_points_v0.2.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions |
+| `portfolios_v0.2.csv` | Key portfolios with VaR, ES, diversification ratio, effective N and in-sample history measures |
+| `asset_inputs_v0.2.csv`, `correlation_v0.2.csv`, `growth_v0.2.csv` | Inputs and statistics per asset, correlations, growth paths |
+| `report_v0.2.json` | Everything above plus the configuration, data coverage and estimator diagnostics |
+
+## Your own data
+
+Bring a fund NAV, a private asset, a portfolio you track or an index you compute: a CSV or Excel
+file (or pasted rows) with a date column and a value column, as prices or as returns, daily to
+quarterly. Decimal commas, day-first dates, `%` signs and other common formats are read and shown
+in a preview before anything is added.
+
+```bash
+efrontier assets template --values prices > my_fund.csv      # a template to fill in
+efrontier assets import MYFUND my_fund.csv --name "My fund" --currency EUR
+efrontier frontier SPY AGG MYFUND --frequency auto --rf 0.04
+```
+
+The full rules, the web-app steps, Python and REST examples and a troubleshooting table are in
+**[the guide to adding assets](src/efrontier/docs/adding_assets.md)** (also on the app's Guide
+page). `examples/own_data/` has three synthetic files in different formats to try.
+
+## Market assets and the LLM
+
+An asset reference in a config or on the command line can be:
+
+| Form | Example | Resolved by |
+| --- | --- | --- |
+| Registry key or alias | `SPY`, `gold`, `bitcoin`, `MYFUND` | the registry (built-in list plus your assets) |
+| Provider and symbol | `yahoo:SAP.DE`, `binance:ETHUSDT`, `coingecko:arbitrum`, `csv:data/fund.csv#Close` | no lookup |
+| Free text | `Emaar Properties`, `{query: "Arbitrum token", key: ARB}` | the LLM resolver, then stored |
+
+Data sources: **Yahoo Finance** (equities, ETFs, indices, funds, FX, futures, major crypto; prices
+adjusted for splits and dividends), **Binance** spot pairs, **CoinGecko** (long-tail tokens; 365
+days on the free tier), **CSV** files and **your own data**. All prices are converted to
+`data.base_currency` (USD by default) with Yahoo FX rates.
+
+```bash
+export ANTHROPIC_API_KEY=sk-ant-...    # or OPENROUTER_API_KEY=sk-or-...
+efrontier assets add "Emaar Properties"
+efrontier assets add-manual EMAAR --provider yahoo --symbol EMAAR.AE --class equity
+```
+
+The agent searches the sources, probes candidate symbols and submits one with a confidence, a
+rationale and alternatives; efrontier checks it independently (at least 30 daily prices, no key
+collision), and you accept it or not. Keys are never written to disk, logs or reports, and a
+config file containing a key is rejected. Default models: `claude-sonnet-5-5` (Anthropic API
+version `2026-10-21`) and `anthropic/claude-sonnet-5.5` on OpenRouter.
+
+## Configuration
+
+`efrontier example` prints a commented configuration. Main sections:
+
+| Section | Keys |
+| --- | --- |
+| top level | `name`, `assets` or `moments`, `risk_free_rate` |
+| `period` | `start`, `end`, `lookback_years` (default 5) |
+| `estimation` | `frequency` (daily, weekly, monthly, quarterly, auto), `mean` (historical, ewma), `covariance` (sample, ledoit_wolf, ewma), `halflife`, `periods_per_year`, `expected_returns` (your views), `min_observations` |
+| `constraints` | `short_selling` (default false), `default_bounds`, `bounds` per asset, `groups` with `min` and `max` |
+| `frontier` | `points`, `engine` (auto, analytic, qp), `include_inefficient`, `compare_unconstrained`, `solver` |
+| `analysis` | `reference_portfolios` (equal_weight, inverse_volatility, risk_parity, max_diversification), `custom_portfolios` (name: {asset: weight}), `normalise_custom` |
+| `plot` | `png`, `html`, `title`, `random_portfolios`, `color_cloud_by_sharpe`, `show_assets`, `show_cml`, `show_reference`, `show_custom`, `log_growth`, `plotlyjs` (embed or cdn) |
+| `llm` | `provider`, `model`, `api_key_env`, `auto_accept`, `min_confidence`, `max_turns`, `max_tokens`, `extra` |
+| `data` | `base_currency` (null keeps quotes as they are), `cache_ttl_hours`, `refresh` |
+| `output` | `dir`, `timestamped` |
+
+## Method
+
+In short: simple returns on the dates all assets share, annualised; historical or EWMA means
+(or your own views); sample, Ledoit-Wolf or EWMA covariance; the frontier as the closed-form
+Markowitz solution when only the budget applies, otherwise as convex quadratic programmes (cvxpy
+with Clarabel) under your limits; exact maximum-Sharpe and maximum-diversification portfolios;
+risk parity by coordinate descent. **[How the frontier is computed](src/efrontier/docs/method.md)**
+has every formula, the measures in the tables and where the estimates mislead.
+
+## Deploy on Streamlit Community Cloud
+
+The repository is ready as it is: `streamlit_app.py` at the root is the entry point,
+`requirements.txt` lists the packages, `.streamlit/config.toml` holds the settings.
+
+1. Sign in at [share.streamlit.io](https://share.streamlit.io) with GitHub and allow access to
+   your repositories.
+2. **Create app**, then **Yup, I have an app**.
+3. Repository `sohrabsameny/efficientfrontierinfra`, branch `main`, main file path `streamlit_app.py`.
+4. Optional: choose the address, for example `efficient-frontier.streamlit.app`.
+5. **Advanced settings**: Python 3.12. Secrets are optional (see `.streamlit/secrets.toml.example`;
+   only a CoinGecko key, never an LLM key).
+6. **Deploy**. The first build takes a few minutes; later pushes to `main` redeploy by themselves.
+
+Community Cloud puts an app to sleep after 12 hours without traffic; any visitor can wake it with the
+button on the sleeping page.
+
+## REST API
+
+```bash
+efrontier serve --port 8000            # needs efrontier[api]; docs at http://127.0.0.1:8000/docs
+curl -s localhost:8000/frontier -H 'content-type: application/json' \
+     -d '{"assets": ["SPY", "AGG", "GLD"], "risk_free_rate": 0.04}'
+curl -s 'localhost:8000/frontier?format=png&chart=risk' -H 'content-type: application/json' -d @config.json -o risk.png
+```
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /frontier?format=json\|html\|png&chart=frontier\|weights\|risk\|correlation\|history` | Run a configuration (same schema as the YAML files) |
+| `GET /assets`, `GET /assets/{key}`, `GET /assets/{key}/series` | Registry entries and price series |
+| `POST /assets`, `DELETE /assets/{key}` | Add a market symbol (or an accepted LLM proposal); remove one of your assets |
+| `POST /assets/manual` | Add your own data (CSV text, or a base64 Excel file) |
+| `POST /assets/resolve` | Ask the LLM to identify an asset (key in `X-LLM-API-Key`); stores nothing |
+| `GET /templates/{values}`, `GET /bundle`, `POST /bundle` | Templates for your data; export and import bundles |
+
+When a free-text asset needs confirmation, `/frontier` answers HTTP 409 with the proposal; POST its
+`spec` to `/assets` to accept it. Set `EFRONTIER_API_TOKEN` to require a bearer token.
+
+## Python
+
+```python
+from efrontier import MarketInputs, Constraints, compute_frontier
+
+m = MarketInputs.from_vol_corr(["Bonds", "Stocks"], [0.03, 0.08], [0.05, 0.18], [[1, 0.1], [0.1, 1]])
+f = compute_frontier(m, Constraints.long_only(m.assets), risk_free_rate=0.02)
+print(f.tangency.weights, f.to_frame().head())
+
+from efrontier.config import load_config
+from efrontier.pipeline import run
+result = run(load_config("configs/example_long_only.yaml")[0])
+for a in result.analytics():
+    print(a.label, round(a.sharpe or 0, 2), round(a.diversification_ratio, 2))
+```
+
+## Layout
+
+```
+streamlit_app.py      entry point for Streamlit Community Cloud
+requirements.txt      packages for Community Cloud
+.streamlit/           app settings; secrets.toml.example
+src/efrontier/
+  model.py            inputs, constraints, portfolios, results
+  optimize/           analytic.py (closed form), qp.py (cvxpy), portfolios.py, sampling.py
+  estimation.py       alignment, resampling, estimators, annualisation; frequency.py
+  analytics.py        risk contributions, tail risk, in-sample history
+  data/               yahoo, coingecko, binance, csv and manual (your data) sources; cache; currency
+  assets.py           asset registry and references
+  llm/                providers.py (Claude, OpenRouter), resolver.py (agent)
+  config.py           run configuration schema
+  pipeline.py         workspace and end-to-end runs
+  plotting.py         matplotlib and Plotly charts, HTML report
+  report.py           output files
+  cli.py, service.py  command line, REST API
+  webapp/             Streamlit app: app.py, app_pages/, components.py, state.py
+  docs/               adding_assets.md, method.md (also shown in the app)
+configs/              example configurations
+examples/own_data/    synthetic files in several formats
+tests/                offline tests; tests/test_live.py calls the real APIs
+```
+
+## Tests
+
+```bash
+pytest                                   # offline: synthetic prices, scripted LLM sessions, the web app
+EFRONTIER_LIVE_TESTS=1 pytest -m live    # real Yahoo, CoinGecko and Binance calls
+```
+
+GitHub Actions runs the offline tests on Python 3.10, 3.12 and 3.14, and the web-app tests against
+`requirements.txt` as Community Cloud installs it.
+
+## Limits worth knowing
+
+- The frontier is only as good as its inputs. Historical means are noisy; prefer your own views,
+  shrinkage and limits for decisions, and treat the chart as an estimate rather than a forecast.
+- History charts are in-sample: the weights were chosen with the same data.
+- Yahoo Finance is unofficial and rate-limits heavy use; the cache (12 hours by default) keeps
+  repeated runs light.
+- CoinGecko without a paid key gives 365 days, which shortens the common window of any set that
+  includes such an asset.
+- For analysis and education, not investment advice.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
