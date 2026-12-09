@@ -13,8 +13,11 @@ A shared catalogue of assets that every visitor can use.
   no clashes, recent prices, a currency convertible to USD) and comments; the repository owner's
   `approved` label adds the entry, runs the catalogue tests, commits to `main` and closes the
   issue. Issue text never reaches a shell command, and a test guards that rule for every workflow.
+- **Deployments.** Community Cloud pulls new commits into the running app, which kept modules
+  imported before the update next to the new pages (`'AssetSpec' object has no attribute
+  'shared'`). `streamlit_app.py` now notices changed source files and imports the package again.
 - **Project.** `scripts/catalogue_bot.py`, `.github/ISSUE_TEMPLATE/asset-suggestion.yml`,
-  `.github/workflows/catalogue.yml`; 130 offline tests.
+  `.github/workflows/catalogue.yml`; 131 offline tests.
 
 ## v0.2 (2026-12-09)
 

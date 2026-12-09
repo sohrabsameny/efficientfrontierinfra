@@ -224,3 +224,28 @@ st.caption(share_link(tsla, series, list(BUILTIN), date(2027, 6, 1)))
     assert "stay private" in notes[1]
     assert "as SPY" in notes[2]
     assert "at least" in notes[3]  # the synthetic prices end in 2026, too old by mid-2027
+
+
+def test_entry_reimports_a_changed_package(tmp_path):
+    """After a deployment pulls new code, the entry drops the old modules instead of mixing them in."""
+    import subprocess
+    import sys
+
+    probe = tmp_path / "probe.py"
+    probe.write_text(f'''
+import sys
+sys.path.insert(0, {str(ROOT / "src")!r})
+import efrontier, efrontier.assets
+old = sys.modules["efrontier.assets"]
+entry = {str(ROOT / "streamlit_app.py")!r}
+code = open(entry, encoding="utf-8").read().replace("\\nmain()\\n", "\\n")
+exec(compile(code, entry, "exec"), {{"__file__": entry, "__name__": "entry"}})
+same = sys.modules["efrontier.assets"] is old
+efrontier.__dict__["_source_signature"] = "from an older checkout"
+sys.modules["efrontier"]._source_signature = "from an older checkout"
+exec(compile(code, entry, "exec"), {{"__file__": entry, "__name__": "entry"}})
+print(same, sys.modules["efrontier.assets"] is old)
+''')
+    out = subprocess.run([sys.executable, str(probe)], capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.split() == ["True", "False"], out.stdout  # kept when unchanged, replaced when changed
