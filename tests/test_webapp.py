@@ -1,5 +1,6 @@
 """Web app (Streamlit), offline: every page, adding your own data, and the public-mode key rule."""
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -249,3 +250,23 @@ print(same, sys.modules["efrontier.assets"] is old)
     out = subprocess.run([sys.executable, str(probe)], capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr
     assert out.stdout.split() == ["True", "False"], out.stdout  # kept when unchanged, replaced when changed
+
+
+def test_pages_with_the_shipped_catalogue(monkeypatch, tmp_path):
+    import efrontier.assets
+    import efrontier.webapp.state as state
+
+    shipped = ROOT / "src" / "efrontier" / "catalogue.json"
+    monkeypatch.setattr(efrontier.assets, "CATALOGUE_FILE", shipped)
+    monkeypatch.setattr(state, "SOURCE_FACTORY", lambda: {"yahoo": FakeYahoo()})
+    monkeypatch.setattr(state, "PUBLIC", True)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    at = AppTest.from_file(ENTRY, default_timeout=180).run()
+    _ok(at)
+    keys = [a["key"] for a in json.loads(shipped.read_text())["assets"]]
+    offered = {o.split(" · ")[0] for o in at.multiselect(key="assets").options}  # shown as "KEY · Name"
+    assert set(keys) <= offered
+    at.switch_page(state.page_path("library")).run()
+    _ok(at)
+    shared = at.dataframe[-1].value
+    assert set(keys) <= set(shared["key"]) and set(shared[shared["key"].isin(keys)]["from"]) == {"shared catalogue"}

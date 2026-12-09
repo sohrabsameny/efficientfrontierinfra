@@ -19,14 +19,19 @@ ISOLATED_ENV = ("EFRONTIER_HOME", "EFRONTIER_APP_MODE", "EFRONTIER_API_TOKEN", "
 
 @pytest.fixture(autouse=True)
 def _isolated_environment(tmp_path_factory, monkeypatch):
-    """Run every test in a throwaway home with no keys, wherever pytest is started.
+    """Run every test in a throwaway home with no keys and an empty shared catalogue.
 
     Running the tests inside your own project folder then never reads or writes its .efrontier
-    registry, and never sends a request with a key from your shell.
+    registry, and never sends a request with a key from your shell. The shared catalogue that
+    ships with the package grows over time, so tests start from an empty one and do not depend on
+    its contents; test_catalogue.py checks the shipped file itself.
     """
+    import efrontier.assets
+
     for name in ISOLATED_ENV:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("EFRONTIER_HOME", str(tmp_path_factory.mktemp("efrontier-home")))
+    monkeypatch.setattr(efrontier.assets, "CATALOGUE_FILE", tmp_path_factory.mktemp("catalogue") / "catalogue.json")
 
 
 # symbol -> (annual drift, annual volatility, trades at weekends, quote currency, long name)

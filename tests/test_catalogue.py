@@ -368,3 +368,16 @@ def test_issue_form_ids_are_valid():
     ids = [e["id"] for e in FORM["body"] if e["type"] != "markdown"]
     assert len(ids) == len(set(ids)) and all(re.match(r"^[A-Za-z0-9_-]+$", i) for i in ids)
     assert FORM["labels"] == ["asset-suggestion"] and FORM["title"].startswith("Asset suggestion")
+
+
+def test_shipped_catalogue_works_in_a_registry(tmp_path, monkeypatch):
+    shipped = ROOT / "src" / "efrontier" / "catalogue.json"
+    monkeypatch.setattr(assets_mod, "CATALOGUE_FILE", shipped)
+    reg = AssetRegistry(tmp_path / "registry.json")
+    count = len(json.loads(shipped.read_text(encoding="utf-8"))["assets"])
+    assert len(reg.entries()) == len(BUILTIN) + count
+    assert reg.get("gold").key == "GLD" and reg.get("bitcoin").key == "BTC"  # built-in names still win
+    for spec in load_catalogue(shipped):
+        assert reg.get(spec.key) == spec
+        for alias in spec.aliases:
+            assert reg.get(alias).key == spec.key, f"'{alias}' should lead to {spec.key}"
