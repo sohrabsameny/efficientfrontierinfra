@@ -1,4 +1,469 @@
 {
   "version": 1,
-  "assets": []
+  "assets": [
+    {
+      "key": "AAPL",
+      "name": "Apple Inc.",
+      "provider": "yahoo",
+      "symbol": "AAPL",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "Apple",
+        "Apple Inc",
+        "Apple shares",
+        "APPLE company share"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 11591,
+          "first_date": "1980-12-12",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "AMZN",
+      "name": "Amazon.com, Inc.",
+      "provider": "yahoo",
+      "symbol": "AMZN",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "Amazon",
+        "Amazon.com",
+        "AMZN"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 7439,
+          "first_date": "1997-05-15",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "ARB",
+      "name": "Arbitrum (ARB) / USDT",
+      "provider": "binance",
+      "symbol": "ARBUSDT",
+      "asset_class": "crypto",
+      "currency": "USDT",
+      "aliases": [
+        "Arbitrum",
+        "ARB",
+        "Arbitrum token"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 1357,
+          "first_date": "2023-03-23",
+          "last_date": "2026-12-08",
+          "currency": "USDT",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "GE",
+      "name": "GE Aerospace",
+      "provider": "yahoo",
+      "symbol": "GE",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "General Electric",
+        "GE Aerospace",
+        "General Electric Company"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 16344,
+          "first_date": "1962-01-02",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "GOOGL",
+      "name": "Alphabet Inc.",
+      "provider": "yahoo",
+      "symbol": "GOOGL",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "Google",
+        "Alphabet",
+        "Alphabet Class A"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 5613,
+          "first_date": "2004-08-19",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "IBM",
+      "name": "International Business Machines Corporation",
+      "provider": "yahoo",
+      "symbol": "IBM",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "International Business Machines",
+        "Big Blue"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 16344,
+          "first_date": "1962-01-02",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "INTC",
+      "name": "Intel Corporation",
+      "provider": "yahoo",
+      "symbol": "INTC",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "Intel",
+        "Intel Corp",
+        "Intel Corporation"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 11779,
+          "first_date": "1980-03-17",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "JNJ",
+      "name": "Johnson & Johnson",
+      "provider": "yahoo",
+      "symbol": "JNJ",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "Johnson and Johnson",
+        "J&J",
+        "JNJ",
+        "Johnson & Johnson"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 16344,
+          "first_date": "1962-01-02",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "KE=F",
+      "name": "KC HRW Wheat Futures (continuous front month)",
+      "provider": "yahoo",
+      "symbol": "KE=F",
+      "asset_class": "commodity",
+      "currency": "USX",
+      "aliases": [
+        "HRW Wheat",
+        "KC Wheat",
+        "Hard Red Winter Wheat",
+        "Red Wheat Index"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 6595,
+          "first_date": "2000-09-21",
+          "last_date": "2026-12-09",
+          "currency": "USX",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "LLY",
+      "name": "Eli Lilly and Company",
+      "provider": "yahoo",
+      "symbol": "LLY",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "Eli Lilly and Company",
+        "Lilly",
+        "LLY",
+        "Eli Lilly"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 13745,
+          "first_date": "1972-06-01",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "META",
+      "name": "Meta Platforms, Inc.",
+      "provider": "yahoo",
+      "symbol": "META",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "Meta",
+        "Meta Platforms",
+        "Facebook",
+        "Facebook shares",
+        "META"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 3661,
+          "first_date": "2012-05-18",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "MSFT",
+      "name": "Microsoft Corporation",
+      "provider": "yahoo",
+      "symbol": "MSFT",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "Microsoft Corporation",
+        "MSFT",
+        "Microsoft"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 10265,
+          "first_date": "1986-03-13",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "NVDA",
+      "name": "NVIDIA Corporation",
+      "provider": "yahoo",
+      "symbol": "NVDA",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "Nvidia",
+        "NVIDIA Corp",
+        "Nvidia stock",
+        "Nvidia company share"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 7014,
+          "first_date": "1999-01-22",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "OIL",
+      "name": "Crude Oil (WTI) front-month futures",
+      "provider": "yahoo",
+      "symbol": "CL=F",
+      "asset_class": "commodity",
+      "currency": "USD",
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 6602,
+          "first_date": "2000-08-23",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "PYPL",
+      "name": "PayPal Holdings, Inc.",
+      "provider": "yahoo",
+      "symbol": "PYPL",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "PayPal",
+        "PayPal Holdings",
+        "PYPL"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 2876,
+          "first_date": "2015-07-06",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "QCOM",
+      "name": "QUALCOMM Incorporated",
+      "provider": "yahoo",
+      "symbol": "QCOM",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "Qualcomm",
+        "qualcom",
+        "QCOM"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 8809,
+          "first_date": "1991-12-13",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "T",
+      "name": "AT&T Inc.",
+      "provider": "yahoo",
+      "symbol": "T",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "AT&T",
+        "ATT",
+        "AT&T Inc."
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 10847,
+          "first_date": "1983-11-21",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "TSLA",
+      "name": "Tesla, Inc.",
+      "provider": "yahoo",
+      "symbol": "TSLA",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "Tesla",
+        "Tesla Inc",
+        "Tesla shares",
+        "Tesla company shares"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 4138,
+          "first_date": "2010-06-29",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "XOM",
+      "name": "ExxonMobil Holdings Corporation (Exxon Mobil)",
+      "provider": "yahoo",
+      "symbol": "XOM",
+      "asset_class": "equity",
+      "currency": "USD",
+      "aliases": [
+        "Exxon",
+        "Exxon Mobil",
+        "ExxonMobil",
+        "XOM"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 16344,
+          "first_date": "1962-01-02",
+          "last_date": "2026-12-09",
+          "currency": "USD",
+          "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "ZW=F",
+      "name": "Chicago SRW Wheat Futures (continuous front contract)",
+      "provider": "yahoo",
+      "symbol": "ZW=F",
+      "asset_class": "commodity",
+      "currency": "USX",
+      "aliases": [
+        "soft red winter wheat",
+        "SRW wheat",
+        "CBOT wheat",
+        "wheat futures"
+      ],
+      "added_at": "2026-12-09",
+      "meta": {
+        "checked": {
+          "observations": 6618,
+          "first_date": "2000-07-17",
+          "last_date": "2026-12-09",
+          "currency": "USX",
+          "checked_on": "2026-12-09"
+        }
+      }
+    }
+  ]
 }
