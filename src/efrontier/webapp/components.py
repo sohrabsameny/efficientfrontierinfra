@@ -6,12 +6,15 @@ import dataclasses
 import io
 import json
 import zipfile
+from datetime import date
 
 import pandas as pd
 import streamlit as st
 import yaml
 
 from efrontier import __version__
+from efrontier import catalogue as cat
+from efrontier.assets import AssetSpec
 from efrontier.errors import EfrontierError
 from efrontier.model import Portfolio
 from efrontier.optimize import portfolios as ports
@@ -404,3 +407,31 @@ def _config_yaml(result: RunResult) -> str:
         plot.pop(k, None)
     head = f"# efrontier v{__version__} configuration, saved from the web app on {result.created_at}\n"
     return head + yaml.safe_dump(raw, sort_keys=False, allow_unicode=True)
+
+
+def share_link(spec: AssetSpec, series, shared: list[AssetSpec], today: date | None = None) -> str:
+    """Offer "Suggest for the shared catalogue" for one of the visitor's assets.
+
+    Shows the link button when the asset is a public market symbol, not already shared, with
+    enough recent prices (``series`` is its loaded price series, or None if loading failed).
+    Returns a note to show under the buttons, explaining the link or why there is none.
+    """
+    today = today or date.today()
+    if not cat.shareable(spec):
+        return "Assets made from your own data stay private; they cannot be shared."
+    twin = cat.in_catalogue(spec, shared)
+    if twin is not None:
+        return f"Everyone already has this asset in the shared catalogue, as {twin.key}."
+    if series is None:
+        return "The prices could not be loaded, so the asset cannot be suggested for now."
+    s = series.summary()
+    last = date.fromisoformat(s["last_date"]) if s.get("last_date") else None
+    if s["observations"] < cat.MIN_OBSERVATIONS or last is None or (today - last).days > cat.MAX_AGE_DAYS:
+        return (f"To be suggested for the shared catalogue, an asset needs at least {cat.MIN_OBSERVATIONS} prices, "
+                f"the last one less than {cat.MAX_AGE_DAYS} days old.")
+    evidence = {"observations": s["observations"], "first_date": s["first_date"], "last_date": s["last_date"],
+                "currency": series.currency, "checked_on": today.isoformat()}
+    st.link_button("Suggest for the shared catalogue", cat.suggestion_url(spec, evidence), icon=":material/public:")
+    return ("Opens a GitHub issue with the details filled in (a free GitHub account is needed). If the maintainer "
+            "approves it, every visitor can use this asset. Only its symbol and description are shared, never your "
+            "data.")

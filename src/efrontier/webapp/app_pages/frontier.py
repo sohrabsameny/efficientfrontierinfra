@@ -30,10 +30,10 @@ st.caption("The best expected return for each level of risk, from the assets you
 
 # ---- assets
 entries = ws.registry.entries()
-mine = [e for e in entries if e.origin != "builtin"]
-builtin = sorted((e for e in entries if e.origin == "builtin"), key=lambda e: e.key)
+mine = [e for e in entries if not e.shared]
+shared = sorted((e for e in entries if e.shared), key=lambda e: e.key.lower())
 names = {e.key: e.name for e in entries}
-options = [e.key for e in mine] + [e.key for e in builtin if e.key not in {m.key for m in mine}]
+options = [e.key for e in mine] + [e.key for e in shared if e.key not in {m.key for m in mine}]
 if "assets" not in st.session_state:
     st.session_state["assets"] = [k for k in DEFAULT_ASSETS if k in options]
 queued = [k for k in take_queued_assets() if k in options]

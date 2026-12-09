@@ -125,7 +125,7 @@ class Workspace:
             raise InputError(f"invalid asset key '{key}': use letters, digits and . _ - = ^ + (up to 40 characters)")
         existing = self.registry.by_key(key)
         if existing is not None and not overwrite:
-            kind_of = "a built-in asset" if existing.origin == "builtin" else f"already used for {existing.source_ref}"
+            kind_of = "a built-in or shared asset" if existing.shared else f"already used for {existing.source_ref}"
             raise InputError(f"'{key}' is {kind_of}; choose another key, or replace it")
         parsed = parse_series(
             read_table(data, filename, sheet),
@@ -155,12 +155,12 @@ class Workspace:
         return stored, parsed
 
     def remove_asset(self, key: str) -> bool:
-        """Remove one of your assets (and its stored data); built-in assets cannot be removed."""
+        """Remove one of your assets (and its stored data); built-in and shared assets cannot be removed."""
         spec = self.registry.by_key(key)
         if spec is None:
             return False
-        if spec.origin == "builtin":
-            raise InputError(f"'{spec.key}' is a built-in asset and cannot be removed")
+        if spec.shared:
+            raise InputError(f"'{spec.key}' is a built-in or shared asset and cannot be removed")
         removed = self.registry.remove(spec.key)
         if spec.provider == "manual":
             self.manual_store.delete(spec.symbol)
@@ -217,8 +217,8 @@ class Workspace:
             if spec.provider not in self.sources:
                 raise InputError(f"'{spec.key}' uses the {spec.provider} source, which is not available here")
             existing = self.registry.by_key(spec.key)
-            if existing is not None and existing.origin == "builtin":
-                raise InputError(f"'{spec.key}' is a built-in asset; rename it in the bundle")
+            if existing is not None and existing.shared:
+                raise InputError(f"'{spec.key}' is a built-in or shared asset; rename it in the bundle")
             if existing is not None and not overwrite and (existing.provider, existing.symbol) != (spec.provider, spec.symbol):
                 raise InputError(f"'{spec.key}' already exists; import with overwrite to replace it")
             values = None

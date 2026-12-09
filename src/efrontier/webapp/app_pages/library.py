@@ -1,4 +1,4 @@
-"""Your assets: preview, remove, export and import the assets you added."""
+"""Your assets: preview, remove, export, import and share the assets you added."""
 
 from __future__ import annotations
 
@@ -9,9 +9,10 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from efrontier import __version__
+from efrontier import catalogue as cat
 from efrontier.errors import EfrontierError
 from efrontier.plotting import DARK, LIGHT
-from efrontier.webapp.components import dark_mode
+from efrontier.webapp.components import dark_mode, share_link
 from efrontier.webapp.state import PUBLIC, page_path, privacy_note, queue_asset, workspace
 
 ws = workspace()
@@ -31,9 +32,11 @@ else:
                          alt="Assets you added")
     rows = event.selection.rows if event is not None else []
     if not rows:
-        st.caption("Select a row to preview the asset's prices, use it or remove it.")
+        st.caption("Select a row to preview the asset's prices, use it, suggest it for the shared catalogue or "
+                   "remove it.")
     else:
         spec = mine[rows[0]]
+        series = None
         with st.container(border=True):
             st.markdown(f"**{spec.key}** · {spec.name} · {spec.source_ref}")
             try:
@@ -55,10 +58,12 @@ else:
             notes = (spec.meta or {}).get("warnings") or []
             for n in notes:
                 st.caption(f"Import note: {n}")
+            share_note = None
             with st.container(horizontal=True):
                 if st.button("Use on the Frontier page", icon=":material/show_chart:", key="lib_use"):
                     queue_asset(spec.key)
                     st.switch_page(page_path("frontier"))
+                share_note = share_link(spec, series, [e for e in ws.registry.entries() if e.shared])
                 with st.popover("Remove", icon=":material/delete:"):
                     st.markdown(f"Remove **{spec.key}**" + (" and its imported data" if spec.provider == "manual"
                                                              else "") + "?")
@@ -66,6 +71,8 @@ else:
                         ws.remove_asset(spec.key)
                         st.toast(f"Removed {spec.key}", icon=":material/delete:")
                         st.rerun()
+            if share_note:
+                st.caption(share_note)
 
 st.subheader("Export and import")
 st.markdown("A bundle is one JSON file with your assets and the data you imported. "
@@ -86,8 +93,11 @@ if bundle is not None:
         else:
             st.success(f"Imported {len(keys)} assets: {', '.join(keys) or 'none'}", icon=":material/check_circle:")
 
-with st.expander("Built-in assets", icon=":material/list:"):
-    builtin = [e for e in ws.registry.entries() if e.origin == "builtin"]
+with st.expander("Built-in and shared assets", icon=":material/public:"):
+    shared = [e for e in ws.registry.entries() if e.shared]
+    st.caption("Everyone can use these. The shared catalogue grows from visitors' suggestions that the maintainer "
+               f"approves: [suggestions on GitHub]({cat.SUGGESTIONS_URL}).")
     st.dataframe(pd.DataFrame([{"key": e.key, "name": e.name, "source": e.source_ref, "class": e.asset_class,
-                                "aliases": ", ".join(e.aliases)} for e in builtin]),
-                 hide_index=True, alt="Built-in assets")
+                                "from": "built in" if e.origin == "builtin" else "shared catalogue",
+                                "aliases": ", ".join(e.aliases)} for e in shared]),
+                 hide_index=True, alt="Built-in and shared assets")

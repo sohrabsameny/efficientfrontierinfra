@@ -2,8 +2,9 @@
 
 An ``AssetSpec`` binds a short key (used in configs, charts and reports) to a data provider and
 a provider symbol. The registry layers user entries (``registry.json`` under ``EFRONTIER_HOME``)
-over a small built-in catalogue of liquid ETFs and major crypto assets. Entries added by the
-LLM resolver keep an audit trail in ``resolution``.
+over the shared catalogue (``catalogue.json``: public market symbols that visitors suggested and
+the maintainer approved, see ``efrontier.catalogue``) and a small built-in set of liquid ETFs and
+major crypto assets. Entries added by the LLM resolver keep an audit trail in ``resolution``.
 
 Asset references accepted in configs and on the command line:
 
@@ -22,8 +23,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import warnings
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -51,7 +54,7 @@ class AssetSpec(BaseModel):
     currency: str | None = Field(default=None, description="Quote currency; None means take it from the provider")
     aliases: list[str] = Field(default_factory=list)
     notes: str | None = None
-    origin: Literal["builtin", "user", "llm", "inline"] = "user"
+    origin: Literal["builtin", "catalogue", "user", "llm", "inline"] = "user"
     resolution: dict | None = None
     meta: dict | None = Field(default=None, description="Details of how the asset was added, such as an import summary")
     added_at: str | None = None
@@ -59,6 +62,11 @@ class AssetSpec(BaseModel):
     @property
     def source_ref(self) -> str:
         return f"{self.provider}:{self.symbol}"
+
+    @property
+    def shared(self) -> bool:
+        """Built in or from the shared catalogue: there for everyone, and not removable."""
+        return self.origin in ("builtin", "catalogue")
 
 
 def _builtin(key: str, name: str, symbol: str, cls: str, aliases: list[str], notes: str | None = None) -> AssetSpec:
@@ -86,6 +94,47 @@ BUILTIN: tuple[AssetSpec, ...] = (
 )
 
 
+CATALOGUE_FILE = Path(__file__).with_name("catalogue.json")
+
+
+def load_catalogue(path: str | Path | None = None) -> tuple[AssetSpec, ...]:
+    """Entries of the shared catalogue, read again whenever the file changes.
+
+    A missing file means an empty catalogue. An entry that does not validate is skipped with a
+    warning rather than breaking every registry lookup.
+    """
+    p = Path(path) if path else CATALOGUE_FILE
+    try:
+        stamp = p.stat().st_mtime_ns
+    except OSError:
+        return ()
+    return _read_catalogue(str(p), stamp)
+
+
+@lru_cache(maxsize=8)
+def _read_catalogue(path: str, _stamp: int) -> tuple[AssetSpec, ...]:
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        warnings.warn(f"shared catalogue {path} cannot be read: {exc}", stacklevel=2)
+        return ()
+    builtin = {a.key.lower() for a in BUILTIN}
+    out: list[AssetSpec] = []
+    seen: set[str] = set()
+    for item in raw.get("assets") or []:
+        try:
+            spec = AssetSpec.model_validate({**item, "origin": "catalogue"})
+        except (ValidationError, TypeError) as exc:
+            warnings.warn(f"skipping an invalid entry of the shared catalogue: {exc}", stacklevel=2)
+            continue
+        if spec.key.lower() in builtin or spec.key.lower() in seen:
+            warnings.warn(f"skipping '{spec.key}' in the shared catalogue: the key is already taken", stacklevel=2)
+            continue
+        seen.add(spec.key.lower())
+        out.append(spec)
+    return tuple(out)
+
+
 def efrontier_home() -> Path:
     """Folder for the registry and the price cache: ``$EFRONTIER_HOME`` or ``./.efrontier``."""
     return Path(os.environ.get("EFRONTIER_HOME", ".efrontier")).expanduser().resolve()
@@ -100,7 +149,7 @@ def make_key(text: str) -> str:
 
 
 class AssetRegistry:
-    """User entries in a JSON file, layered over the built-in catalogue."""
+    """User entries in a JSON file, layered over the shared catalogue and the built-in assets."""
 
     FILE_VERSION = 1
 
@@ -139,6 +188,7 @@ class AssetRegistry:
         merged: dict[str, AssetSpec] = {}
         if include:
             merged.update({a.key: a for a in BUILTIN})
+            merged.update({a.key: a for a in load_catalogue()})
         merged.update(self._read_user())
         return sorted(merged.values(), key=lambda a: a.key.lower())
 
@@ -170,14 +220,14 @@ class AssetRegistry:
     def add(self, spec: AssetSpec, overwrite: bool = False) -> AssetSpec:
         user = self._read_user()
         existing = self.by_key(spec.key)
-        if existing is not None and not overwrite and existing.origin != "builtin":
+        if existing is not None and not overwrite and not existing.shared:
             if existing.provider == spec.provider and existing.symbol == spec.symbol:
                 return existing
             raise InputError(
                 f"asset key '{spec.key}' already exists ({existing.source_ref}); choose another key or overwrite"
             )
         stamped = spec.model_copy(update={"added_at": spec.added_at or datetime.now(timezone.utc).isoformat()})
-        if stamped.origin in ("builtin", "inline"):
+        if stamped.origin in ("builtin", "catalogue", "inline"):
             stamped = stamped.model_copy(update={"origin": "user"})
         if existing is not None and existing.key in user:
             del user[existing.key]  # replaces a key that differs only in letter case

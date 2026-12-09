@@ -190,3 +190,37 @@ def test_saved_configuration_runs_again(workspace):
     assert again.plot.png and again.plot.html  # file outputs are back on
     assert again.constraints.bounds == {"GLD": (0.0, 0.3)}
     assert again.analysis.custom_portfolios == {"Mine": {"SPY": 0.6, "AGG": 0.4}}
+
+
+def test_share_link_offers_public_symbols_only(tmp_path):
+    """The Your assets page links a market-data asset to a prefilled suggestion; own data stays private."""
+    script = tmp_path / "share_app.py"
+    script.write_text(f'''
+import sys
+from datetime import date
+sys.path.insert(0, {str(ROOT / "src")!r})
+sys.path.insert(0, {str(ROOT / "tests")!r})
+import streamlit as st
+from conftest import FakeYahoo
+from efrontier.assets import BUILTIN, AssetSpec
+from efrontier.webapp.components import share_link
+today = date(2026, 12, 9)
+series = FakeYahoo().fetch("TSLA")
+tsla = AssetSpec(key="TSLA", name="Tesla, Inc.", provider="yahoo", symbol="TSLA", asset_class="equity")
+st.caption(share_link(tsla, series, list(BUILTIN), today))
+own = AssetSpec(key="FUND", name="My fund", provider="manual", symbol="FUND")
+st.caption(share_link(own, series, list(BUILTIN), today))
+twin = AssetSpec(key="MYSPY", name="S&P 500", provider="yahoo", symbol="SPY")
+st.caption(share_link(twin, series, list(BUILTIN), today))
+st.caption(share_link(tsla, series, list(BUILTIN), date(2027, 6, 1)))
+''')
+    at = AppTest.from_file(str(script), default_timeout=120).run()
+    _ok(at)
+    links = at.get("link_button")
+    assert len(links) == 1
+    assert "/issues/new?" in links[0].proto.url and "template=asset-suggestion.yml" in links[0].proto.url
+    notes = [c.value for c in at.caption]
+    assert notes[0].startswith("Opens a GitHub issue")
+    assert "stay private" in notes[1]
+    assert "as SPY" in notes[2]
+    assert "at least" in notes[3]  # the synthetic prices end in 2026, too old by mid-2027

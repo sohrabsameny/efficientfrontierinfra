@@ -1,0 +1,66 @@
+name: Suggest an asset for the shared catalogue
+description: Propose a public market symbol that every visitor of the app will be able to use.
+title: "Asset suggestion: "
+labels: ["asset-suggestion"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The app's **Your assets** page fills in this form for you. When you submit it, a check confirms that the symbol returns recent prices and comments with the result. The maintainer then decides whether it joins the catalogue.
+
+        Only public market symbols (Yahoo Finance, Binance, CoinGecko) are accepted, never your own data. Use plain text without links.
+  - type: input
+    id: key
+    attributes:
+      label: Asset key
+      description: Short identifier used in the app, for example AAPL.
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Data provider
+      description: yahoo, binance or coingecko.
+    validations:
+      required: true
+  - type: input
+    id: symbol
+    attributes:
+      label: Provider symbol
+      description: For example AAPL or SAP.DE on Yahoo Finance, BTCUSDT on Binance, bitcoin on CoinGecko.
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Name
+      description: Full name, for example Apple Inc.
+    validations:
+      required: true
+  - type: input
+    id: asset_class
+    attributes:
+      label: Asset class
+      description: equity, etf, index, fund, bond, commodity, fx, crypto, real_estate or other.
+    validations:
+      required: true
+  - type: input
+    id: currency
+    attributes:
+      label: Quote currency
+      description: Optional, for example USD. Leave it empty to take the provider's.
+  - type: input
+    id: aliases
+    attributes:
+      label: Other names
+      description: Optional, separated by commas, for example Apple.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Optional, one or two sentences of plain text.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Check in the app
+      description: Filled in by the app with the prices it found. The workflow checks again.

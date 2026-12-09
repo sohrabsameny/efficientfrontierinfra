@@ -1,0 +1,177 @@
+name: catalogue
+
+# The shared catalogue: check asset suggestions made with the issue form, and add an approved one
+# to src/efrontier/catalogue.json. Issue text is untrusted, so it is only ever read by
+# scripts/catalogue_bot.py from the event file, never placed into a shell command.
+
+on:
+  issues:
+    types: [opened, edited, labeled]
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: "Data provider: yahoo, binance or coingecko"
+        required: true
+        default: yahoo
+      symbol:
+        description: "Provider symbol to try, for example AAPL"
+        required: true
+        default: AAPL
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check the suggestion
+    if: >-
+      github.event_name == 'issues' && github.event.action != 'labeled' && github.event.issue.state == 'open' &&
+      (contains(github.event.issue.labels.*.name, 'asset-suggestion') || startsWith(github.event.issue.title, 'Asset suggestion'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    concurrency:
+      group: catalogue-check-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Make sure the labels exist
+        run: |
+          gh label create asset-suggestion --repo "$REPO" --color 1f6feb --description "Suggested for the shared catalogue" --force
+          gh label create validated --repo "$REPO" --color 1a7f37 --description "The catalogue check passed" --force
+          gh label create needs-changes --repo "$REPO" --color d29922 --description "The catalogue check found a problem" --force
+          gh label create approved --repo "$REPO" --color 0e8a16 --description "Maintainer: add this asset to the catalogue" --force
+          gh label create added --repo "$REPO" --color 8250df --description "In the shared catalogue" --force
+      - name: Check
+        id: check
+        continue-on-error: true
+        run: python scripts/catalogue_bot.py check --event "$GITHUB_EVENT_PATH" --comment comment.md
+      - name: Report
+        if: always()
+        env:
+          OUTCOME: ${{ steps.check.outcome }}
+        run: |
+          if [ ! -s comment.md ]; then echo "The check could not run; see the workflow log." > comment.md; fi
+          gh issue comment "$NUMBER" --repo "$REPO" --body-file comment.md
+          gh issue edit "$NUMBER" --repo "$REPO" --add-label asset-suggestion
+          if [ "$OUTCOME" = "success" ]; then
+            gh issue edit "$NUMBER" --repo "$REPO" --add-label validated
+            gh issue edit "$NUMBER" --repo "$REPO" --remove-label needs-changes || true
+          else
+            gh issue edit "$NUMBER" --repo "$REPO" --add-label needs-changes
+            gh issue edit "$NUMBER" --repo "$REPO" --remove-label validated || true
+          fi
+
+  approve:
+    name: add the approved asset
+    # Only the repository owner's `approved` label adds an asset.
+    if: >-
+      github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'approved' &&
+      github.event.sender.login == github.repository_owner && github.event.issue.state == 'open'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    concurrency:
+      group: catalogue-approve
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e . pytest
+      - name: Add to the catalogue
+        id: add
+        continue-on-error: true
+        run: python scripts/catalogue_bot.py approve --event "$GITHUB_EVENT_PATH" --comment comment.md --message commit.txt
+      - name: Test the catalogue
+        id: test
+        if: steps.add.outcome == 'success'
+        run: python -m pytest -q -p no:cacheprovider tests/test_catalogue.py
+      - name: Commit and push
+        id: push
+        if: steps.add.outcome == 'success' && steps.test.outcome == 'success'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/efrontier/catalogue.json
+          git commit -F commit.txt
+          git push origin HEAD:main || (git pull --rebase origin main && git push origin HEAD:main)
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Report
+        if: always()
+        env:
+          SHA: ${{ steps.push.outputs.sha }}
+          ADDED: ${{ steps.add.outcome }}
+          SERVER: ${{ github.server_url }}
+        run: |
+          if [ -n "$SHA" ]; then
+            printf '\n\nCommit: %s/%s/commit/%s\n' "$SERVER" "$REPO" "$SHA" >> comment.md
+            gh issue comment "$NUMBER" --repo "$REPO" --body-file comment.md
+            gh issue edit "$NUMBER" --repo "$REPO" --add-label added
+            gh issue edit "$NUMBER" --repo "$REPO" --remove-label approved || true
+            gh issue close "$NUMBER" --repo "$REPO" --reason completed
+          else
+            if [ "$ADDED" = "success" ] || [ ! -s comment.md ]; then
+              echo "**Could not add this asset**: the catalogue tests or the push failed; see the workflow log." > comment.md
+            fi
+            gh issue comment "$NUMBER" --repo "$REPO" --body-file comment.md
+            gh issue edit "$NUMBER" --repo "$REPO" --remove-label approved || true
+            gh issue edit "$NUMBER" --repo "$REPO" --add-label needs-changes
+          fi
+
+  try:
+    name: try a symbol
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PROVIDER: ${{ inputs.provider }}
+      SYMBOL: ${{ inputs.symbol }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Make sure the labels exist
+        run: |
+          gh label create asset-suggestion --repo "$REPO" --color 1f6feb --description "Suggested for the shared catalogue" --force
+          gh label create validated --repo "$REPO" --color 1a7f37 --description "The catalogue check passed" --force
+          gh label create needs-changes --repo "$REPO" --color d29922 --description "The catalogue check found a problem" --force
+          gh label create approved --repo "$REPO" --color 0e8a16 --description "Maintainer: add this asset to the catalogue" --force
+          gh label create added --repo "$REPO" --color 8250df --description "In the shared catalogue" --force
+      - name: Try
+        run: python scripts/catalogue_bot.py try --provider "$PROVIDER" --symbol "$SYMBOL"

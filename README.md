@@ -172,6 +172,28 @@ The repository is ready as it is: `streamlit_app.py` at the root is the entry po
 Community Cloud puts an app to sleep after 12 hours without traffic; any visitor can wake it with the
 button on the sleeping page.
 
+## Shared catalogue
+
+Assets a visitor adds live only in their session. Every visitor can use the built-in assets and the
+**shared catalogue** (`src/efrontier/catalogue.json`): public market symbols that visitors suggested
+and you approved. Anyone's own data never enters it.
+
+1. On **Your assets**, a visitor selects one of their market-data assets and chooses *Suggest for
+   the shared catalogue*. GitHub opens a new issue from `.github/ISSUE_TEMPLATE/asset-suggestion.yml`
+   with the key, provider, symbol, name, class and the prices the app found.
+2. The `catalogue` workflow (`.github/workflows/catalogue.yml`) checks the definition (plain text,
+   no links, no clash with an existing key, alias or symbol) and that the symbol returns at least 30
+   prices, the last one less than 30 days old, in a currency it can convert to USD. It comments with
+   the result and labels the issue `validated` or `needs-changes`; editing the issue runs the check again.
+3. To accept, add the `approved` label (only the repository owner's label counts). The workflow
+   checks again, adds the entry to `catalogue.json`, runs the catalogue tests, commits to `main` and
+   closes the issue; Community Cloud redeploys from that commit. To refuse, close the issue.
+
+The workflow reads issue text only from GitHub's event file (`scripts/catalogue_bot.py`), never
+inside a shell command. To try a symbol without an issue: **Actions → catalogue → Run workflow**,
+or `python scripts/catalogue_bot.py try --provider yahoo --symbol AAPL`. The catalogue can also be
+edited by hand; `tests/test_catalogue.py` checks every entry by the same rules.
+
 ## REST API
 
 ```bash
@@ -222,6 +244,7 @@ src/efrontier/
   analytics.py        risk contributions, tail risk, in-sample history
   data/               yahoo, coingecko, binance, csv and manual (your data) sources; cache; currency
   assets.py           asset registry and references
+  catalogue.py        shared catalogue: suggestion links, checks; catalogue.json holds the entries
   llm/                providers.py (Claude, OpenRouter), resolver.py (agent)
   config.py           run configuration schema
   pipeline.py         workspace and end-to-end runs
@@ -231,6 +254,8 @@ src/efrontier/
   webapp/             Streamlit app: app.py, app_pages/, components.py, state.py
   docs/               adding_assets.md, method.md (also shown in the app)
 configs/              example configurations
+scripts/              catalogue_bot.py, run by the catalogue workflow
+.github/              tests and catalogue workflows; the asset suggestion form
 examples/own_data/    synthetic files in several formats
 tests/                offline tests; tests/test_live.py calls the real APIs
 ```

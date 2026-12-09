@@ -169,6 +169,20 @@ used only for requests from your session, kept in that session's memory and neve
 logged, and the usage is billed to your account. On your own machine the key can also come from
 `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` or `EFRONTIER_LLM_API_KEY`.
 
+## Share an asset with everyone
+
+Assets you add are yours alone: on the public app they last for your browser session, and on your
+own machine they stay in your registry. To make a market symbol available to every visitor,
+select it on **Your assets** and choose *Suggest for the shared catalogue*. That opens a GitHub
+issue with the details filled in (a free GitHub account is needed). A check comments within a few
+minutes, confirming that the symbol returns recent prices; the maintainer then decides. An
+approved asset appears for everyone with the next deployment, listed under *Built-in and shared
+assets*.
+
+Only public market symbols can be suggested (Yahoo Finance, Binance, CoinGecko), never your own
+data, and only the symbol and its description are shared. Names and notes must be plain text
+without links. A suggestion needs at least 30 prices, the last one less than 30 days old.
+
 ## Direct inputs
 
 When there is no usable history (capital-market assumptions, a private asset, a what-if), type

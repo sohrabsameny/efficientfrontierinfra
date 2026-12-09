@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.3 (2026-12-09)
+
+A shared catalogue of assets that every visitor can use.
+
+- **Shared catalogue.** Public market symbols that visitors suggest and the maintainer approves
+  (`src/efrontier/catalogue.json`), layered between the built-in assets and each user's own
+  (origin `catalogue`). Shared assets cannot be removed and are not exported in bundles.
+- **Suggesting.** *Your assets* offers *Suggest for the shared catalogue* for a market-data asset
+  with at least 30 recent prices: a GitHub issue with the form filled in. Own data is never offered.
+- **Checking and approving.** The `catalogue` workflow checks each suggestion (plain-text fields,
+  no clashes, recent prices, a currency convertible to USD) and comments; the repository owner's
+  `approved` label adds the entry, runs the catalogue tests, commits to `main` and closes the
+  issue. Issue text never reaches a shell command, and a test guards that rule for every workflow.
+- **Project.** `scripts/catalogue_bot.py`, `.github/ISSUE_TEMPLATE/asset-suggestion.yml`,
+  `.github/workflows/catalogue.yml`; 130 offline tests.
+
 ## v0.2 (2026-12-09)
 
 Your own data, richer analysis and charts, and a web app ready for Streamlit Community Cloud.

@@ -10,9 +10,8 @@ from __future__ import annotations
 import streamlit as st
 
 from efrontier import __version__
+from efrontier.catalogue import REPO_URL
 from efrontier.webapp.state import PUBLIC, page_path
-
-REPO_URL = "https://github.com/sohrabsameny/efficientfrontierinfra"
 
 
 def main() -> None:
