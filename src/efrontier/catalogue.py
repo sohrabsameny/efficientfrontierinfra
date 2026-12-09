@@ -51,11 +51,12 @@ _SYMBOLS = {
     "binance": re.compile(r"^[A-Z0-9]{5,20}$"),
     "coingecko": re.compile(r"^[a-z0-9][a-z0-9\-]{0,59}$"),
 }
-# Plain text only: letters of any script, digits, spaces and light punctuation; no markdown or HTML.
-_TEXT = re.compile(r"^[\w][\w .,&()'/+\-:]*$")
-_NOTE = re.compile(r"^[\w][\w .,&()'/+\-:;%]*$")
+# Plain text only: letters of any script, digits, spaces, light punctuation and ticker signs
+# (GC=F, ^GSPC); no markdown or HTML. Links are what markdown would make clickable.
+_TEXT = re.compile(r"^[\w^][\w .,&()'/+\-:=^]*$")
+_NOTE = re.compile(r"^[\w^][\w .,&()'/+\-:;%=^]*$")
 _CURRENCY = re.compile(r"^[A-Za-z]{3,5}$")
-_LINK = re.compile(r"https?:|www\.|\.(com|org|net|io)\b", re.IGNORECASE)
+_LINK = re.compile(r"https?:|www\.|://", re.IGNORECASE)
 _EMPTY = {"", "_no response_", "none", "n/a", "-"}
 
 

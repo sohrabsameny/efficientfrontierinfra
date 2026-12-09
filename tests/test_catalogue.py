@@ -191,6 +191,13 @@ def test_a_good_suggestion_passes():
     assert spec.key == "TSLA" and spec.aliases == ["Tesla"] and spec.currency == "USD"
     minor, _ = cat.validate_suggestion({**TSLA, "currency": "GBp", "key": "VOD", "symbol": "VOD.L"})
     assert minor is not None and minor.currency == "GBp"  # pence stay pence
+    # company names with a domain in them and ticker-like other names are fine
+    amzn, problems = cat.validate_suggestion({**TSLA, "key": "AMZN", "symbol": "AMZN", "name": "Amazon.com, Inc.",
+                                             "aliases": "Amazon"})
+    assert amzn is not None, problems
+    gold, problems = cat.validate_suggestion({**TSLA, "key": "XAU", "symbol": "GC=F", "name": "Gold futures",
+                                             "asset_class": "commodity", "aliases": "GC=F, gold futures"})
+    assert gold is not None and gold.aliases == ["GC=F", "gold futures"], problems
 
 
 @pytest.mark.parametrize(("change", "message"), [
