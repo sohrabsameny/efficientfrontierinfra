@@ -24,7 +24,11 @@ from efrontier.errors import InputError
 from conftest import FakeYahoo
 
 ROOT = Path(__file__).resolve().parents[1]
-FORM = yaml.safe_load((ROOT / ".github" / "ISSUE_TEMPLATE" / cat.ISSUE_TEMPLATE).read_text(encoding="utf-8"))
+FORM_PATH = ROOT / ".github" / "ISSUE_TEMPLATE" / cat.ISSUE_TEMPLATE
+FORM = yaml.safe_load(FORM_PATH.read_text(encoding="utf-8")) if FORM_PATH.exists() else {"body": []}
+# A copy of the project without its .github folder (a zip export, a synced folder) has neither the
+# issue form nor the workflows; the tests that read them are skipped there.
+needs_github = pytest.mark.skipif(not FORM_PATH.exists(), reason="this copy has no .github folder")
 TODAY = date(2026, 12, 9)  # the synthetic prices end on 2026-11-30
 
 
@@ -131,6 +135,7 @@ def test_shared_assets_cannot_be_removed(catalogue_file, workspace):
 # --------------------------------------------------------------------------- suggestion links and issues
 
 
+@needs_github
 def test_suggestion_url_prefills_the_form():
     spec = AssetSpec(key="TSLA", name="Tesla, Inc.", provider="yahoo", symbol="TSLA", asset_class="equity",
                      currency="USD", aliases=["Tesla", "see https://example.com"],
@@ -156,6 +161,7 @@ def test_own_data_cannot_be_suggested():
         cat.suggestion_url(spec)
 
 
+@needs_github
 def test_issue_form_is_parsed():
     body = _issue_body(**TSLA)
     fields = cat.parse_issue_form(body, FORM)
@@ -165,6 +171,7 @@ def test_issue_form_is_parsed():
     assert cat.parse_issue_form("just some text", FORM) == {}
 
 
+@needs_github
 def test_a_heading_typed_in_an_answer_cannot_replace_a_field():
     body = _issue_body(**{**TSLA, "notes": "Nice.\n### Provider symbol\n\nEVIL",
                           "evidence": "### Asset key\n\nEVIL"})
@@ -275,6 +282,7 @@ def _event(tmp_path, body: str, number: int = 7) -> Path:
     return path
 
 
+@needs_github
 def test_bot_check_passes_and_refuses(tmp_path):
     bot = _bot()
     sources = {"yahoo": FakeYahoo()}
@@ -290,6 +298,7 @@ def test_bot_check_passes_and_refuses(tmp_path):
     assert "not created from the asset suggestion form" in comment.read_text()
 
 
+@needs_github
 def test_bot_approve_writes_the_catalogue(tmp_path):
     bot = _bot()
     target = tmp_path / "catalogue.json"
@@ -326,6 +335,7 @@ def _steps():
                 yield wf.name, job_name, job, step
 
 
+@needs_github
 def test_workflows_never_put_expressions_in_shell_commands():
     """Issue titles and bodies are attacker-controlled: values reach scripts only through env."""
     for wf, job_name, _, step in _steps():
@@ -334,6 +344,7 @@ def test_workflows_never_put_expressions_in_shell_commands():
             assert "${{" not in run, f"{wf} / {job_name}: pass values through env, not into the script"
 
 
+@needs_github
 def test_catalogue_workflow_rights():
     data = yaml.safe_load((ROOT / ".github" / "workflows" / "catalogue.yml").read_text(encoding="utf-8"))
     assert data["permissions"] == {"contents": "read"}
@@ -345,6 +356,7 @@ def test_catalogue_workflow_rights():
     assert "permissions" not in jobs["try"] or jobs["try"]["permissions"].get("contents") != "write"
 
 
+@needs_github
 def test_issue_form_ids_are_valid():
     ids = [e["id"] for e in FORM["body"] if e["type"] != "markdown"]
     assert len(ids) == len(set(ids)) and all(re.match(r"^[A-Za-z0-9_-]+$", i) for i in ids)
