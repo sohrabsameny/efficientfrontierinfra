@@ -1,6 +1,6 @@
 # Adding assets, including your own data
 
-efrontier v0.4. This guide covers every way to bring an asset into a frontier, with exact rules for
+efrontier v0.5. This guide covers every way to bring an asset into a frontier, with exact rules for
 files of your own.
 
 ## Which way to use

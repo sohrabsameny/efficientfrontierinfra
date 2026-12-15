@@ -13,13 +13,18 @@ Files in a run folder (``*`` is the version tag):
 * ``asset_inputs_*.csv``: per-asset inputs and statistics (source, currency, history window,
   Sharpe ratio, realised figures, skewness, kurtosis);
 * ``portfolios_*.csv``: the key portfolios (GMV, maximum Sharpe, maximum deflated Sharpe ratio,
-  highest return, reference and your own) with risk, tail and in-sample history metrics, the
-  deflated Sharpe ratio, weights and risk contributions;
+  Wasserstein DRO, highest return, reference and your own) with risk, tail and in-sample history
+  metrics, the deflated Sharpe ratio, worst-case figures over the Wasserstein ball, weights and
+  risk contributions;
 * ``correlation_*.csv``: the correlation matrix;
 * ``growth_*.csv``: growth of 1 of the key portfolios (only with price history);
+* ``dro_path_*.csv``: the Wasserstein DRO portfolio at every radius of the grid, with its costs and
+  the out-of-sample cost of each cross-validation fold; ``robust_frontier_*.csv``: the robust
+  mean-variance frontier (only with price history);
 * ``frontier_*.png``, ``weights_*.png``, ``risk_*.png``, ``correlation_*.png``, and with price
-  history ``history_*.png`` and ``dsr_*.png`` (the deflated Sharpe ratio along the frontier):
-  static charts;
+  history ``history_*.png``, ``dsr_*.png`` (the deflated Sharpe ratio along the frontier),
+  ``dro_*.png`` (minimax weights against the radius, and the cross-validation) and
+  ``robust_frontier_*.png``: static charts;
 * ``frontier_*.html``: the interactive report with all charts and tables.
 """
 
@@ -39,12 +44,14 @@ from .analytics import risk_contributions
 from .plotting import (
     chart_data,
     correlation_png,
+    dro_png,
     dsr_png,
     frontier_png,
     history_frames,
     history_png,
     html_report,
     risk_png,
+    robust_png,
     weights_png,
 )
 
@@ -105,6 +112,8 @@ def build_report(result: RunResult) -> dict:
         "custom_portfolios": {name: p.to_dict(assets) for name, p in result.customs.items()},
         "deflated_sharpe": (result.dsr.to_dict(assets) if result.dsr is not None
                             else {"available": False, "reason": result.dsr_note}),
+        "wasserstein_dro": (result.dro.to_dict(assets) if result.dro is not None
+                            else {"available": False, "reason": result.dro_note}),
         "portfolio_analytics": [_analytics_dict(a) for a in result.analytics()],
         "asset_statistics": _stats_dict(result.asset_stats()),
         "data_notes": result.data_notes,
@@ -130,6 +139,7 @@ def _analytics_dict(a) -> dict:
         "risk_contributions": a.risk_contributions,
         "in_sample_history": a.history,
         "deflated_sharpe": a.dsr,
+        "worst_case": a.dro,
     }
 
 
@@ -161,6 +171,8 @@ PNG_CHARTS = {
     "correlation": correlation_png,
     "history": history_png,
     "dsr": dsr_png,
+    "dro": dro_png,
+    "robust_frontier": robust_png,
 }
 
 
@@ -174,7 +186,7 @@ def html_page(result: RunResult, plotlyjs: str | None = None, selected=None) -> 
 
 
 def png_bytes(result: RunResult, chart: str = "frontier", dark: bool = False) -> bytes | None:
-    """One static chart as PNG bytes; ``None`` for a chart the run has no data for (history, DSR)."""
+    """One static chart as PNG bytes; ``None`` for a chart the run has no data for (history, DSR, DRO)."""
     import io
 
     if chart not in PNG_CHARTS:
@@ -197,7 +209,8 @@ def write_outputs(result: RunResult, target: str | Path, timestamped: bool = Tru
     run_dir.mkdir(parents=True, exist_ok=True)
     paths: dict[str, Path] = {}
     keys = {"frontier_points": "frontier_csv", "asset_inputs": "inputs_csv", "portfolios": "portfolios_csv",
-            "correlation": "correlation_csv", "growth": "growth_csv"}
+            "correlation": "correlation_csv", "growth": "growth_csv", "dro_path": "dro_path_csv",
+            "robust_frontier": "robust_frontier_csv"}
     for fname, content in csv_tables(result).items():
         key = keys[fname.rsplit(f"_{VERSION_TAG}", 1)[0]]
         paths[key] = run_dir / fname
@@ -246,4 +259,22 @@ def csv_tables(result: RunResult) -> dict[str, bytes]:
     hist = history_frames(chart_data(result))
     if hist is not None:
         out[f"growth_{VERSION_TAG}.csv"] = hist[0].to_csv(float_format="%.10g", index_label="date").encode()
+    d = result.dro
+    if d is not None:
+        rows = []
+        for j, pp in enumerate(d.path):
+            row = {"radius": pp.radius, "radius_in_volatilities": pp.radius / d.scale, "cost_period": pp.cost,
+                   "worst_case_cost_period": pp.worst_cost}
+            if d.cv is not None:
+                row["oos_cost_mean"] = float(d.cv.costs[:, j].mean())
+                row.update({f"oos_cost_fold{i + 1}": float(c) for i, c in enumerate(d.cv.costs[:, j])})
+            row.update({f"w_{a}": float(v) for a, v in zip(assets, pp.weights)})
+            rows.append(row)
+        out[f"dro_path_{VERSION_TAG}.csv"] = pd.DataFrame(rows).to_csv(index=False, float_format="%.10g").encode()
+        if d.robust:
+            robust = pd.DataFrame([{"worst_case_return": q.worst_return, "worst_case_volatility": q.worst_volatility,
+                                    "expected_return": q.portfolio.expected_return, "volatility": q.portfolio.volatility,
+                                    "sharpe": q.portfolio.sharpe, **{f"w_{a}": float(v) for a, v in zip(assets, q.portfolio.weights)}}
+                                   for q in d.robust])
+            out[f"robust_frontier_{VERSION_TAG}.csv"] = robust.to_csv(index=False, float_format="%.10g").encode()
     return out

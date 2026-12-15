@@ -14,7 +14,7 @@ Endpoints
     POST   /bundle                 import a bundle
     POST   /frontier?format=json   run a configuration (same schema as the YAML files):
                                    json, html, or png with
-                                   ?chart=frontier|weights|risk|correlation|history|dsr
+                                   ?chart=frontier|weights|risk|correlation|history|dsr|dro|robust_frontier
 
 The LLM key travels in the ``X-LLM-API-Key`` header (optional ``X-LLM-Provider``, ``X-LLM-Model``)
 and is used for that request only. Without the header the server's own environment variables
@@ -229,8 +229,14 @@ def create_app(workspace: Workspace | None = None) -> FastAPI:
             return HTMLResponse(html_page(result, plotlyjs="cdn"))
         content = png_bytes(result, chart, dark=dark)
         if content is None:
-            detail = ("the history chart needs price history (not direct inputs)" if chart == "history"
-                      else f"no deflated Sharpe ratio for this run: {result.dsr_note}")
+            if chart == "history":
+                detail = "the history chart needs price history (not direct inputs)"
+            elif chart == "dsr":
+                detail = f"no deflated Sharpe ratio for this run: {result.dsr_note}"
+            elif result.dro is None:
+                detail = f"no Wasserstein DRO for this run: {result.dro_note}"
+            else:
+                detail = "no robust frontier for this run: " + (" ".join(result.dro.notes) or "it is switched off")
             raise HTTPException(status_code=422, detail=detail)
         return Response(content=content, media_type="image/png")
 

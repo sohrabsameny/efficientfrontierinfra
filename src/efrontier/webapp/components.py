@@ -27,20 +27,25 @@ from efrontier.plotting import (
     composition_plotly,
     correlation_plotly,
     drawdown_plotly,
+    dro_cv_plotly,
+    dro_path_plotly,
+    dro_subtitle,
     dsr_plotly,
     dsr_subtitle,
     frontier_plotly,
     growth_plotly,
     marked_lookup,
+    multiple_text,
     risk_plotly,
+    robust_plotly,
     weights_plotly,
 )
 from efrontier.report import build_report, csv_tables, html_page, png_bytes
 
 from .state import num, pct
 
-TABS = ["Frontier", "Deflated Sharpe", "Allocation", "Risk", "Correlation", "History", "Portfolios", "Assets", "Explore",
-        "Downloads"]
+TABS = ["Frontier", "Deflated Sharpe", "Wasserstein DRO", "Allocation", "Risk", "Correlation", "History", "Portfolios",
+        "Assets", "Explore", "Downloads"]
 PLOTLY_CONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]}
 PNG_LABELS = {
     "frontier": "Frontier chart",
@@ -49,6 +54,8 @@ PNG_LABELS = {
     "correlation": "Correlation chart",
     "history": "History chart",
     "dsr": "Deflated Sharpe chart",
+    "dro": "Wasserstein DRO chart",
+    "robust_frontier": "Robust frontier chart",
 }
 
 
@@ -95,6 +102,9 @@ def show_results(result: RunResult, prefix: str) -> None:
     with tab["Deflated Sharpe"]:
         if tab["Deflated Sharpe"].open:
             _dsr_tab(result, data, dark)
+    with tab["Wasserstein DRO"]:
+        if tab["Wasserstein DRO"].open:
+            _dro_tab(result, data, dark)
     with tab["Allocation"]:
         if tab["Allocation"].open:
             st.caption("Weights of each frontier portfolio, from the GMV (left) to the highest-return end (right). "
@@ -146,6 +156,12 @@ def _summary(result: RunResult, data: ChartData) -> None:
         if result.dsr is not None:
             st.metric("Max DSR", probability(result.dsr.stats.dsr), border=True,
                       help=f"{result.dsr.verdict()}. {result.dsr.benchmark.describe()}. Details on the Deflated Sharpe tab.")
+        if result.dro is not None:
+            e = result.dro.stats
+            st.metric("DRO worst-case return", pct(e["worst_case_return"]), border=True,
+                      help=f"The Wasserstein DRO portfolio's expected return in the worst case over the ball "
+                           f"(estimate {pct(result.dro.portfolio.expected_return)}); {result.dro.describe()}. "
+                           "Details on the Wasserstein DRO tab.")
         if f.max_return is not None:
             st.metric("Highest return", pct(f.max_return.expected_return), border=True,
                       help=f"Volatility {pct(f.max_return.volatility)}")
@@ -217,6 +233,11 @@ def portfolio_card(result: RunResult, portfolio: Portfolio, label: str, dark: bo
                           help="Deflated Sharpe ratio: probability that the true Sharpe ratio beats SR₀, the best "
                                "that the search would show without skill. PSR(0), before deflation: "
                                f"{probability(a.dsr.get('psr_0'))}")
+            if a.dro and result.dro is not None and result.dro.radius > 0:
+                st.metric("Worst-case return", pct(a.dro.get("worst_case_return")),
+                          help="Expected return a year in the worst case over the run's Wasserstein ball (radius "
+                               f"{multiple_text(result.dro.radius_multiple)} median asset volatilities a period); worst-case "
+                               f"volatility {pct(a.dro.get('worst_case_volatility'))}")
         if a.within_constraints is False:
             st.warning("This portfolio breaks the limits of this run.", icon=":material/rule:")
         st.plotly_chart(composition_plotly(portfolio, result.inputs, dark=dark), theme=None, config=PLOTLY_CONFIG,
@@ -296,6 +317,68 @@ def _dsr_tab(result: RunResult, data: ChartData, dark: bool) -> None:
     portfolio_card(result, d.best, d.best.label or "Max DSR", dark)
 
 
+def _dro_tab(result: RunResult, data: ChartData, dark: bool) -> None:
+    d = result.dro
+    if d is None:
+        st.info(f"No Wasserstein DRO for this run: {result.dro_note or 'it is switched off'}.", icon=":material/info:")
+        return
+    s, e = d.settings, d.stats
+    level = f"{s.cvar_level:.0%}"
+    st.caption("The Wasserstein DRO (minimax) portfolio has the best worst case of mean loss plus CVaR over every return "
+               "distribution within a Wasserstein distance of the history: the historical returns may move by that "
+               "much on average (Mohajerin Esfahani and Kuhn, 2018). The robust frontier does the same for mean and "
+               "variance (Blanchet, Chen and Zhou, 2022). In-sample, like the history it is built on. Settings: More "
+               "settings, Wasserstein DRO.")
+    with st.container(horizontal=True):
+        how = f"{d.cv.folds}-fold cross-validation" if d.cv is not None else "your setting"
+        st.metric("Radius", multiple_text(d.radius_multiple), border=True,
+                  help=f"In median asset volatilities a period ({d.radius:.3g} in returns a period), from {how}")
+        st.metric("Worst-case return", pct(e["worst_case_return"]), border=True,
+                  help=f"A year, of the Wasserstein DRO portfolio; its estimate is {pct(d.portfolio.expected_return)}")
+        st.metric(f"Worst-case CVaR {level}", pct(e["worst_case_cvar_period"]), border=True,
+                  help=f"Mean loss in the worst {1 - s.cvar_level:.0%} of periods, a period, in the worst case; "
+                       f"{pct(e['cvar_period'])} in the history")
+        st.metric("Expected return", pct(d.portfolio.expected_return), border=True,
+                  help=f"Volatility {pct(d.portfolio.volatility)}, Sharpe ratio {num(d.portfolio.sharpe)}")
+    for note in d.notes:
+        st.info(note, icon=":material/info:")
+    fig = robust_plotly(data, height=480, dark=dark)
+    if fig is not None:
+        st.plotly_chart(fig, theme=None, config=PLOTLY_CONFIG,
+                        alt="Robust mean-variance frontier in worst-case terms beside the efficient frontier")
+        st.caption("Dashed: the robust frontier, the worst-case return and volatility of each robust portfolio over the "
+                   "ball. Dotted: where the same portfolios sit under the run's estimates. The gap to the efficient "
+                   "frontier is the price of robustness at this radius.")
+    st.plotly_chart(dro_path_plotly(data, height=420, dark=dark), theme=None, config=PLOTLY_CONFIG,
+                    alt="Weights of the Wasserstein DRO portfolio as the radius grows")
+    st.caption(dro_subtitle(d) + ". At radius 0 the historical mean-CVaR optimum; the weights move towards equal weight "
+               "as the ball widens.")
+    fig = dro_cv_plotly(data, height=380, dark=dark)
+    if fig is not None:
+        st.plotly_chart(fig, theme=None, config=PLOTLY_CONFIG, alt="Cross-validation of the Wasserstein radius")
+        cut = " The axis stops at 2.5 times the deepest dip; double-click the chart to see all." if fig.layout.yaxis.range else ""
+        st.caption(f"Blocked {d.cv.folds}-fold cross-validation: each fold fits the portfolio on the other blocks of "
+                   "returns and scores it on its own. Below zero, robustness lowered the out-of-sample cost. The "
+                   "radius in use is the mean of the folds' best radii." + cut)
+    frame = pd.DataFrame([a.row() for a in result.analytics()])
+    cols = ["portfolio", "expected_return", "worst_case_return", "volatility", "worst_case_volatility", "cvar_period",
+            "worst_case_cvar_period", "worst_case_cost_period"]
+    shown = _pct_cols(frame[[c for c in cols if c in frame.columns]], cols[1:])
+    st.dataframe(shown, hide_index=True, column_config={
+        "portfolio": st.column_config.TextColumn("Portfolio", pinned=True),
+        "expected_return": _pct_column("Return", "A year, the run's estimate"),
+        "worst_case_return": _pct_column("Worst-case return", "A year, the worst case over the ball"),
+        "volatility": _pct_column("Volatility"),
+        "worst_case_volatility": _pct_column("Worst-case volatility", "A year, over the type-2 ball of the same radius"),
+        "cvar_period": _pct_column(f"CVaR {level}", "A period, from the returns"),
+        "worst_case_cvar_period": _pct_column("Worst-case CVaR", "A period"),
+        "worst_case_cost_period": _pct_column(
+            "Worst-case cost", f"Mean loss + {s.risk_aversion:g} x CVaR, a period, in the worst case: the Wasserstein "
+                               "DRO portfolio has the lowest within your limits"),
+    }, alt="Worst-case figures of the key portfolios")
+    portfolio_card(result, d.portfolio, d.portfolio.label or "Wasserstein DRO", dark)
+
+
 def _history_tab(data: ChartData, dark: bool) -> None:
     if data.returns is None:
         st.info("No price history: this run used direct inputs.", icon=":material/info:")
@@ -312,11 +395,12 @@ def _portfolios_tab(result: RunResult) -> None:
     rows = [a.row() for a in result.analytics()]
     frame = pd.DataFrame(rows)
     base = ["portfolio", "expected_return", "volatility", "sharpe", "var_95_1y", "es_95_1y", "diversification_ratio",
-            "effective_n", "realised_cagr", "max_drawdown", "sortino", "calmar", "dsr", "within_constraints"]
+            "effective_n", "realised_cagr", "max_drawdown", "sortino", "calmar", "dsr", "worst_case_return",
+            "within_constraints"]
     cols = [c for c in base if c in frame.columns and not frame[c].isna().all()]
     pc = st.column_config.NumberColumn
     shown = _pct_cols(frame[cols], ["expected_return", "volatility", "var_95_1y", "es_95_1y", "realised_cagr",
-                                    "max_drawdown", "dsr"])
+                                    "max_drawdown", "dsr", "worst_case_return"])
     st.dataframe(shown, hide_index=True, column_config={
         "portfolio": st.column_config.TextColumn("Portfolio", pinned=True),
         "expected_return": _pct_column("Return"),
@@ -331,6 +415,8 @@ def _portfolios_tab(result: RunResult) -> None:
         "sortino": pc("Sortino", format="%.2f", help="In-sample"),
         "calmar": pc("Calmar", format="%.2f", help="In-sample"),
         "dsr": _pct_column("DSR", "Deflated Sharpe ratio, in-sample (see the Deflated Sharpe tab)"),
+        "worst_case_return": _pct_column("Worst-case return", "A year, over the Wasserstein ball (see the Wasserstein "
+                                                              "DRO tab)"),
         "within_constraints": st.column_config.CheckboxColumn("Within limits"),
     }, alt="Key portfolios and their risk measures")
     with st.expander("Weights and risk contributions", icon=":material/table:"):
@@ -468,7 +554,9 @@ def _downloads_tab(result: RunResult, prefix: str) -> None:
     st.markdown("Static charts (PNG)")
     with st.container(horizontal=True):
         for chart, label in PNG_LABELS.items():
-            if (chart == "history" and result.returns is None) or (chart == "dsr" and result.dsr is None):
+            if ((chart == "history" and result.returns is None) or (chart == "dsr" and result.dsr is None)
+                    or (chart == "dro" and result.dro is None)
+                    or (chart == "robust_frontier" and (result.dro is None or not result.dro.robust))):
                 continue
             st.download_button(label, data=lambda c=chart: png_bytes(result, c) or b"",
                                file_name=f"{base}_{chart}_{tag}.png", mime="image/png", on_click="ignore",

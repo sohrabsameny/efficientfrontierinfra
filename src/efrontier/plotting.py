@@ -8,6 +8,9 @@ Views of a run:
   diversification), your own portfolios, the capital market line and a cloud of random feasible
   portfolios (optionally coloured by Sharpe ratio);
 * the deflated Sharpe ratio and PSR(0) of each frontier portfolio, against the confidence level;
+* the Wasserstein DRO (minimax) portfolio: the robust mean-variance frontier in worst-case terms
+  beside the efficient frontier, the minimax weights as the radius of the ball grows, and the
+  cross-validation that chose the radius;
 * the weights and the risk contributions along the efficient branch;
 * the correlation matrix as a heatmap (diverging blue to red through grey);
 * growth of 1 and drawdowns of the key portfolios over the estimation window (in-sample);
@@ -22,6 +25,7 @@ from __future__ import annotations
 
 import html
 import json
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Sequence
 
@@ -34,6 +38,7 @@ from .dsr import probability
 from .model import FrontierResult, MarketInputs, Portfolio
 
 if TYPE_CHECKING:
+    from .dro import DROResult
     from .dsr import DSRResult, DSRStats
 
 # Palette (light, dark). Categorical slots in fixed order; never cycled.
@@ -59,13 +64,15 @@ FONT = "system-ui, -apple-system, Segoe UI, sans-serif"
 # Every kind of marked portfolio keeps one colour slot and one marker shape in all charts. The
 # maximum-DSR portfolio shares the tangency's slot (it is the tangency's deflated counterpart and
 # usually sits next to it) and differs by shape (a ring) and line style (dashed): a ninth hue would
-# break the palette's colour-blind separation.
+# break the palette's colour-blind separation. For the same reason the Wasserstein DRO portfolio
+# shares equal weight's slot (the minimax weights move towards equal weight as the radius grows) and
+# differs by shape (a filled cross against an outlined square) and line style (dotted).
 ROLE_SLOT = {
-    "gmv": 0, "tangency": 1, "max_dsr": 1, "max_return": 2, "equal_weight": 3, "inverse_volatility": 4,
+    "gmv": 0, "tangency": 1, "max_dsr": 1, "max_return": 2, "equal_weight": 3, "dro": 3, "inverse_volatility": 4,
     "risk_parity": 5, "max_diversification": 6, "custom": 7,
 }
 ROLE_SYMBOL = {  # (plotly, matplotlib)
-    "gmv": ("diamond", "D"), "tangency": ("star", "*"), "max_dsr": ("circle-open", "o"),
+    "gmv": ("diamond", "D"), "tangency": ("star", "*"), "max_dsr": ("circle-open", "o"), "dro": ("cross", "P"),
     "max_return": ("triangle-down", "v"), "equal_weight": ("square-open", "s"),
     "inverse_volatility": ("triangle-up-open", "^"), "risk_parity": ("hexagon-open", "h"),
     "max_diversification": ("pentagon-open", "p"), "custom": ("x", "X"), "selected": ("circle-open", "o"),
@@ -73,11 +80,12 @@ ROLE_SYMBOL = {  # (plotly, matplotlib)
 # Reference allocations are plotted as outlines, so markers that sit close together stay visible.
 HOLLOW = {"equal_weight", "inverse_volatility", "risk_parity", "max_diversification", "selected", "max_dsr"}
 # Marker sizes (plotly px, matplotlib points^2) where the default does not fit.
-PLOTLY_SIZE = {"tangency": 18, "gmv": 13, "selected": 22, "max_dsr": 26}
-PNG_SIZE = {"tangency": 200, "gmv": 70, "selected": 160, "max_dsr": 340}
+PLOTLY_SIZE = {"tangency": 18, "gmv": 13, "selected": 22, "max_dsr": 26, "dro": 15}
+PNG_SIZE = {"tangency": 200, "gmv": 70, "selected": 160, "max_dsr": 340, "dro": 130}
 # Roles whose direct label is always shown, and line styles in the history charts.
-REQUIRED_LABEL = {"gmv", "tangency", "selected", "max_dsr"}
-BOLD_LINE = {"gmv", "tangency", "custom", "selected", "max_dsr"}
+REQUIRED_LABEL = {"gmv", "tangency", "selected", "max_dsr", "dro"}
+BOLD_LINE = {"gmv", "tangency", "custom", "selected", "max_dsr", "dro"}
+LINE_DASH = {"max_dsr": ("dash", "--"), "dro": ("dot", ":")}  # (plotly, matplotlib)
 CUSTOM_DASHES = ["solid", "dash", "dot", "dashdot", "longdash"]
 
 
@@ -136,6 +144,7 @@ class ChartData:
     show_custom: bool = True
     log_growth: bool = True
     dsr: DSRResult | None = None
+    dro: DROResult | None = None
 
 
 def chart_data(result, selected: Portfolio | None = None) -> ChartData:
@@ -180,6 +189,7 @@ def chart_data(result, selected: Portfolio | None = None) -> ChartData:
         show_custom=cfg.plot.show_custom,
         log_growth=cfg.plot.log_growth,
         dsr=result.dsr,
+        dro=result.dro,
     )
 
 
@@ -232,6 +242,8 @@ def marked_portfolios(data: ChartData, include_max_return: bool = False, merge: 
     if data.dsr is not None:
         best = data.dsr.best
         out.append(Marked("max_dsr", best.label or "Max DSR", best, short_text=f"Max DSR {probability(data.dsr.stats.dsr)}"))
+    if data.dro is not None:
+        out.append(Marked("dro", data.dro.portfolio.label or "Wasserstein DRO", data.dro.portfolio))
     if include_max_return and f.max_return is not None:
         out.append(Marked("max_return", "Highest return", f.max_return))
     if data.show_reference:
@@ -694,8 +706,8 @@ def history_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> bo
         if m.role == "custom":
             style = ["-", "--", ":", "-."][custom_i % 4]
             custom_i += 1
-        if m.role == "max_dsr":
-            style = "--"
+        if m.role in LINE_DASH:
+            style = LINE_DASH[m.role][1]
         lw = 2.2 if m.role in BOLD_LINE else 1.5
         ax1.plot(g.index, g[m.name], color=m.colour(dark), linewidth=lw, linestyle=style, label=m.name)
         ax2.plot(dd.index, dd[m.name], color=m.colour(dark), linewidth=1.3, linestyle=style)
@@ -764,6 +776,202 @@ def dsr_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> bool:
                            labelcolor=t["ink2"], columnspacing=1.6, handlelength=2.4))
     _figure_titles(fig, data, t, title="Deflated Sharpe ratio along the frontier",
                    subtitle=d.verdict() + " · " + dsr_subtitle(data), top=0.965)
+    fig.savefig(path, facecolor=t["surface"], format="png")
+    return True
+
+
+
+# --------------------------------------------------------------------------- Wasserstein DRO
+
+RADIUS_TITLE = "Wasserstein radius, in median asset volatilities a period (log scale)"
+
+
+def radius_positions(multiples: Sequence[float]) -> tuple[np.ndarray, float]:
+    """x positions on a log axis for radii given in multiples of the median asset volatility.
+
+    Radius 0 has no place on a log axis, so it sits half a decade left of the smallest positive
+    radius, as an axis break labelled 0.
+    """
+    m = np.asarray(multiples, dtype=float)
+    pos = m[m > 0]
+    zero_at = float(pos.min() if pos.size else 1e-3) / math.sqrt(10.0)
+    return np.where(m > 0, m, zero_at), zero_at
+
+
+def radius_ticks(zero_at: float, hi: float) -> tuple[list[float], list[str]]:
+    """Tick positions and labels for ``radius_positions``: 0, then each power of ten up to ``hi``."""
+    vals, text = [zero_at], ["0"]
+    k = math.ceil(math.log10(zero_at) + 0.5 - 1e-9)
+    while 10.0**k <= hi * (1 + 1e-9):
+        vals.append(10.0**k)
+        text.append(f"{10.0**k:g}")
+        k += 1
+    return vals, text
+
+
+def multiple_text(m: float) -> str:
+    return "0" if m <= 0 else f"{m:.3g}"
+
+
+def dro_chosen_text(d: DROResult) -> str:
+    return f"{'Cross-validated' if d.cv is not None else 'Your'} radius {multiple_text(d.radius_multiple)}"
+
+
+def dro_subtitle(d: DROResult) -> str:
+    """What the Wasserstein DRO portfolio optimises, in one line."""
+    s = d.settings
+    rho = "" if s.risk_aversion == 1 else f"{s.risk_aversion:g} x "
+    how = f"{d.cv.folds}-fold cross-validation" if d.cv is not None else "your setting"
+    return (f"Worst case of mean loss + {rho}CVaR {s.cvar_level:.0%} · radius {multiple_text(d.radius_multiple)} median "
+            f"asset volatilities a period ({d.radius:.3g} in returns), from {how} · {len(d.returns):,} returns")
+
+
+def cv_view(d: DROResult) -> tuple[np.ndarray, np.ndarray, tuple[float, float] | None]:
+    """Out-of-sample cost of each fold against radius 0, their mean, and a y range that shows the minima.
+
+    Costs climb steeply at large radii (the weights approach equal weight), which would flatten the
+    dips where robustness helps; the range cuts the top at a few times the deepest dip. ``None``
+    (automatic range) when no radius beat radius 0.
+    """
+    rel = d.cv.costs - d.cv.costs[:, :1]
+    mean = rel.mean(axis=0)
+    low = float(rel.min())
+    if low >= 0:
+        return rel, mean, None
+    span = max(-low, 1e-9)
+    return rel, mean, (low - 0.15 * span, 2.5 * span)
+
+
+def dro_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> bool:
+    """Minimax weights as the radius grows (top) and the cross-validation of the radius (bottom)."""
+    from matplotlib.figure import Figure
+    from matplotlib.ticker import FixedLocator, FixedFormatter, NullLocator
+
+    d = data.dro
+    if d is None or not d.path:
+        return False
+    t = DARK if dark else LIGHT
+    slots = SLOTS_DARK if dark else SLOTS_LIGHT
+    mult = np.array([pp.radius for pp in d.path]) / d.scale
+    x, zero_at = radius_positions(mult)
+    w = np.array([pp.weights for pp in d.path])
+    labels, folded = fold_columns(data.frontier.assets, w)
+    has_neg = bool((w < -STACK_TOLERANCE).any())
+    with_cv = d.cv is not None
+    fig = Figure(figsize=(10, 8.0 if with_cv else 5.4), dpi=dpi, facecolor=t["surface"])
+    if with_cv:
+        ax1 = fig.add_axes((0.08, 0.47, 0.7, 0.33))
+        ax2 = fig.add_axes((0.08, 0.1, 0.7, 0.28), sharex=ax1)
+        axes = (ax1, ax2)
+    else:
+        ax1 = fig.add_axes((0.08, 0.14, 0.7, 0.62))
+        axes = (ax1,)
+    for ax in axes:
+        _style_axes(ax, t)
+        ax.set_xscale("log")
+    colours = [slots[i] if not lab.startswith("Other (") else t["other"] for i, lab in enumerate(labels)]
+    if has_neg:
+        for j, lab in enumerate(labels):
+            ax1.plot(x, folded[:, j], color=colours[j], linewidth=2, label=lab)
+        ax1.axhline(0, color=t["axis"], linewidth=0.8)
+    else:
+        ax1.stackplot(x, np.clip(folded, 0.0, None).T, colors=colours, labels=labels, edgecolor=t["surface"],
+                      linewidth=1.2, alpha=0.92)
+        ax1.set_ylim(0, 1)
+    cx = d.radius_multiple if d.radius_multiple > 0 else zero_at
+    for ax in axes:
+        ax.axvline(cx, color=t["ink"], linewidth=0.9, alpha=0.8)
+    ax1.annotate(dro_chosen_text(d), (cx, 1.0), xycoords=("data", "axes fraction"), xytext=(0, 4),
+                 textcoords="offset points", fontsize=8.5, color=t["ink"], ha="center", va="bottom")
+    ax1.yaxis.set_major_formatter(_pct_formatter())
+    ax1.set_ylabel("Weight", fontsize=10)
+    handles, leg_labels = ax1.get_legend_handles_labels()
+    if not has_neg:
+        handles, leg_labels = handles[::-1], leg_labels[::-1]
+    ax1.legend(handles, leg_labels, loc="upper left", bbox_to_anchor=(1.02, 1.0), frameon=False, fontsize=9,
+               labelcolor=t["ink2"])
+    if with_cv:
+        cv = d.cv
+        xc, _ = radius_positions(cv.grid / d.scale)
+        rel, mean, yr = cv_view(d)
+        for i in range(cv.folds):
+            ax2.plot(xc, rel[i], color=t["other"], linewidth=1.1, label="Each fold" if i == 0 else None)
+        ax2.plot(xc, mean, color=t["series1"], linewidth=2.2, marker="o", markersize=3.5,
+                 label=f"Mean of the {cv.folds} folds")
+        best = [int(np.argmin(row)) for row in cv.costs]
+        ax2.scatter([xc[j] for j in best], [rel[i, j] for i, j in enumerate(best)], s=40, color=t["ink"],
+                    edgecolors=t["surface"], linewidths=1.2, zorder=5, label="Each fold's best radius")
+        ax2.axhline(0, color=t["axis"], linewidth=0.8)
+        if yr is not None:
+            ax2.set_ylim(*yr)
+        ax2.yaxis.set_major_formatter(_pct_formatter())
+        ax2.set_ylabel("Out-of-sample cost\nchange vs radius 0", fontsize=10)
+        ax2.legend(loc="upper left", bbox_to_anchor=(1.02, 1.0), frameon=False, fontsize=9, labelcolor=t["ink2"])
+        ax1.tick_params(labelbottom=False)
+    vals, text = radius_ticks(zero_at, float(x.max()))
+    axes[-1].xaxis.set_major_locator(FixedLocator(vals))
+    axes[-1].xaxis.set_major_formatter(FixedFormatter(text))
+    axes[-1].xaxis.set_minor_locator(NullLocator())
+    axes[-1].set_xlim(zero_at / 10**0.12, float(x.max()) * 10**0.06)
+    axes[-1].set_xlabel(RADIUS_TITLE, fontsize=10)
+    title_top = 0.965
+    fig.text(0.08, title_top, "Wasserstein DRO: minimax weights as the ball grows", fontsize=13, color=t["ink"],
+             ha="left", va="top", fontweight="bold")
+    sub = dro_subtitle(d)
+    if with_cv:
+        sub += " · bottom: out-of-sample cost of each fold (a held-out block of returns) against radius 0"
+        if yr is not None:
+            sub += ", cut at 2.5 times the deepest dip"
+    fig.text(0.08, title_top - 0.04, _wrap_parts(sub, 125), fontsize=8.5, color=t["ink2"], ha="left", va="top",
+             linespacing=1.4)
+    if data.footnote:
+        fig.text(0.96, 0.012, data.footnote, fontsize=7.5, color=t["ink2"], ha="right", va="bottom")
+    fig.savefig(path, facecolor=t["surface"], format="png")
+    return True
+
+
+def robust_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> bool:
+    """The robust mean-variance frontier in worst-case terms beside the efficient frontier."""
+    from matplotlib.figure import Figure
+
+    d = data.dro
+    if d is None or not d.robust:
+        return False
+    t = DARK if dark else LIGHT
+    slot = (SLOTS_DARK if dark else SLOTS_LIGHT)[ROLE_SLOT["dro"]]
+    fig = Figure(figsize=(10, 6.6), dpi=dpi, facecolor=t["surface"])
+    ax = fig.add_axes((0.08, 0.22, 0.88, 0.6))
+    _style_axes(ax, t)
+    x, y = _points(data.frontier.efficient)
+    ax.plot(x, y, color=t["series1"], linewidth=2.2, label="Efficient frontier (the run's estimates)", zorder=3)
+    rp = d.robust
+    ax.plot([q.portfolio.volatility for q in rp], [q.portfolio.expected_return for q in rp], color=slot, linewidth=1.4,
+            linestyle=(0, (1, 2)), label="Robust portfolios at the run's estimates", zorder=3)
+    ax.plot([q.worst_volatility for q in rp], [q.worst_return for q in rp], color=slot, linewidth=2.2,
+            linestyle=(0, (5, 3)), label="Robust frontier: worst case in the ball", zorder=3)
+    p = d.portfolio
+    e = d.evaluate(p.weights)
+    ax.plot([p.volatility, e["worst_case_volatility"]], [p.expected_return, e["worst_case_return"]], color=t["ink2"],
+            linewidth=0.9, linestyle=(0, (1, 2)), zorder=4)
+    ax.scatter([p.volatility], [p.expected_return], s=PNG_SIZE["dro"], marker="P", color=slot, edgecolors=t["surface"],
+               linewidths=1.4, zorder=6, label=p.label or "Wasserstein DRO")
+    ax.scatter([e["worst_case_volatility"]], [e["worst_case_return"]], s=PNG_SIZE["dro"], marker="P", facecolors="none",
+               edgecolors=slot, linewidths=1.6, zorder=6, label="Its worst case")
+    items = [(p.volatility, p.expected_return, p.label or "Wasserstein DRO", "right", True),
+             (e["worst_case_volatility"], e["worst_case_return"], "its worst case", "right", True)]
+    obstacles = [(xv, yv, 1.6) for xv, yv in zip(x, y)]
+    obstacles += [(q.worst_volatility, q.worst_return, 1.6) for q in rp]
+    obstacles += [(it[0], it[1], np.sqrt(PNG_SIZE["dro"]) / 2 + 1) for it in items]
+    ax.xaxis.set_major_formatter(_pct_formatter())
+    ax.yaxis.set_major_formatter(_pct_formatter())
+    ax.set_xlabel("Volatility (annualised standard deviation)", fontsize=10)
+    ax.set_ylabel("Expected return (annualised)", fontsize=10)
+    _place_labels(ax, items, t, obstacles)
+    _tidy_legend(ax.legend(loc="upper left", bbox_to_anchor=(0.0, -0.1), ncol=3, frameon=False, fontsize=8.5,
+                           labelcolor=t["ink2"], columnspacing=1.6, handlelength=2.4))
+    _figure_titles(fig, data, t, title="Robust mean-variance frontier (Wasserstein ball)",
+                   subtitle=("Worst-case return and volatility over every distribution in the ball (Blanchet, Chen and "
+                             "Zhou, 2022) · " + dro_subtitle(d).split(" · ", 1)[1]), top=0.965)
     fig.savefig(path, facecolor=t["surface"], format="png")
     return True
 
@@ -841,6 +1049,17 @@ def _stats_of(data: ChartData, m: Marked) -> DSRStats | None:
     if data.dsr is None:
         return None
     return data.dsr.stats if m.role == "max_dsr" else data.dsr.evaluate(m.portfolio.weights)
+
+
+def _dro_hover(data: ChartData, p: Portfolio) -> str:
+    """Hover lines with a portfolio's worst case over the run's Wasserstein ball."""
+    d = data.dro
+    if d is None or d.radius <= 0:
+        return ""
+    e = d.evaluate(p.weights)
+    return (f"Worst case (Wasserstein): return {e['worst_case_return']:.2%}, volatility "
+            f"{e['worst_case_volatility']:.2%}<br>CVaR {d.settings.cvar_level:.0%} a period {e['cvar_period']:.2%}, "
+            f"worst case {e['worst_case_cvar_period']:.2%}<br>")
 
 
 def _layout(fig, t: dict, height: int, x_title: str, y_title: str, x_fmt: str | None = ".0%", y_fmt: str | None = ".0%", **extra):
@@ -958,7 +1177,7 @@ def frontier_plotly(data: ChartData, height: int = 560, dark: bool = False, sele
             x=[p.volatility], y=[p.expected_return], mode="markers+text", name=_esc(m.name),
             text=[_esc(item[2]) if pos else ""], textposition=pos or "middle right",
             textfont=dict(color=t["ink"], size=12), marker=marker,
-            customdata=[_hover(p, f.assets, m.name, _dsr_hover(_stats_of(data, m)))],
+            customdata=[_hover(p, f.assets, m.name, _dsr_hover(_stats_of(data, m)) + _dro_hover(data, p))],
             hovertemplate="%{customdata}<extra></extra>", meta={"role": m.colour_role(), "ring": m.role in HOLLOW},
         ))
     if selectable:
@@ -1061,13 +1280,12 @@ def _plotly_text_positions(items, line_points, box, width: float = 860.0, height
     return out
 
 
-def _stack_plotly(data: ChartData, labels, matrix, has_neg: bool, y_title: str, height: int, dark: bool = False):
+def _stack_traces(fig, x, labels, matrix, has_neg: bool, dark: bool) -> None:
+    """One stacked area per column (lines instead when a value is materially negative)."""
     import plotly.graph_objects as go
 
     t = DARK if dark else LIGHT
     slots = SLOTS_DARK if dark else SLOTS_LIGHT
-    x = np.array([p.volatility for p in data.frontier.efficient])
-    fig = go.Figure()
     for j, lab in enumerate(labels):
         other = lab.startswith("Other (")
         role = "other" if other else f"slot{j}"
@@ -1083,6 +1301,15 @@ def _stack_plotly(data: ChartData, labels, matrix, has_neg: bool, y_title: str, 
                 stackgroup="stack", line=dict(color=t["surface"], width=1.2), fillcolor=colour,
                 hovertemplate=f"{_esc(lab)} %{{customdata:.1%}}<extra></extra>", meta={"role": role, "fill": True},
             ))
+
+
+def _stack_plotly(data: ChartData, labels, matrix, has_neg: bool, y_title: str, height: int, dark: bool = False):
+    import plotly.graph_objects as go
+
+    t = DARK if dark else LIGHT
+    x = np.array([p.volatility for p in data.frontier.efficient])
+    fig = go.Figure()
+    _stack_traces(fig, x, labels, matrix, has_neg, dark)
     f = data.frontier
     shapes, notes = [], []
     marks = [(f.gmv.volatility, "GMV")]
@@ -1146,7 +1373,7 @@ def growth_plotly(data: ChartData, height: int = 440, include_assets: bool = Fal
                                      legendgroup="assets", showlegend=False))
     dash_i = 0
     for m in marked:
-        dash = "dash" if m.role == "max_dsr" else "solid"
+        dash = LINE_DASH.get(m.role, ("solid",))[0]
         if m.role == "custom":
             dash = CUSTOM_DASHES[dash_i % len(CUSTOM_DASHES)]
             dash_i += 1
@@ -1178,7 +1405,7 @@ def drawdown_plotly(data: ChartData, height: int = 300, dark: bool = False):
     fig = go.Figure()
     dash_i = 0
     for m in marked:
-        dash = "dash" if m.role == "max_dsr" else "solid"
+        dash = LINE_DASH.get(m.role, ("solid",))[0]
         if m.role == "custom":
             dash = CUSTOM_DASHES[dash_i % len(CUSTOM_DASHES)]
             dash_i += 1
@@ -1234,6 +1461,164 @@ def dsr_plotly(data: ChartData, height: int = 420, dark: bool = False):
     _layout(fig, t, height, "Volatility (annualised standard deviation)", "Probability (in-sample)",
             hovermode="closest", hoverdistance=24)
     fig.update_layout(xaxis=dict(range=[x0 - pad, x1 + pad]), yaxis=dict(range=[0, 1.1], tickvals=[0, 0.2, 0.4, 0.6, 0.8, 1.0]))
+    return fig
+
+
+def _radius_axis(fig, zero_at: float, hi: float) -> None:
+    """Log radius axis with the 0 break, and the legend below the axis title at the bottom of the figure."""
+    vals, text = radius_ticks(zero_at, hi)
+    fig.update_layout(xaxis=dict(type="log", tickvals=vals, ticktext=text,
+                                 range=[math.log10(zero_at) - 0.12, math.log10(hi) + 0.06]),
+                      legend=dict(yref="container", y=0.0, yanchor="bottom"), margin=dict(l=70, r=30, t=30, b=120))
+
+
+def _vline(fig, x: float, lo: float, hi: float, t: dict, name: str) -> None:
+    """A vertical rule made as a trace, so it is placed in data units on any axis type."""
+    import plotly.graph_objects as go
+
+    fig.add_trace(go.Scatter(x=[x, x], y=[lo, hi], mode="lines", name=_esc(name), line=dict(color=t["ink"], width=1.2),
+                             hoverinfo="skip", meta={"role": "ink"}))
+
+
+def dro_path_plotly(data: ChartData, height: int = 400, dark: bool = False):
+    """Weights of the Wasserstein DRO portfolio as the radius grows, with the radius in use."""
+    import plotly.graph_objects as go
+
+    d = data.dro
+    if d is None or not d.path:
+        return None
+    t = DARK if dark else LIGHT
+    mult = np.array([pp.radius for pp in d.path]) / d.scale
+    x, zero_at = radius_positions(mult)
+    w = np.array([pp.weights for pp in d.path])
+    labels, folded = fold_columns(data.frontier.assets, w)
+    has_neg = bool((w < -STACK_TOLERANCE).any())
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(  # first line of the hover: the radius (the axis position of 0 is only a break)
+        x=x, y=np.zeros(len(x)), mode="lines", line=dict(width=0, color="rgba(0,0,0,0)"), showlegend=False,
+        customdata=[multiple_text(m) for m in mult], hovertemplate="Radius %{customdata}<extra></extra>",
+    ))
+    _stack_traces(fig, x, labels, folded, has_neg, dark)
+    lo, hi = (float(folded.min()), float(folded.max())) if has_neg else (0.0, 1.0)
+    cx = d.radius_multiple if d.radius_multiple > 0 else zero_at
+    _vline(fig, cx, lo, hi, t, dro_chosen_text(d))
+    # On a log axis an annotation's x is the log10 of the value (a shape's or a trace's x is the value itself).
+    label = dict(x=math.log10(cx), y=1, yref="paper", text=_esc(dro_chosen_text(d)), showarrow=False, xanchor="center",
+                 yanchor="bottom", font=dict(color=t["ink"], size=11))
+    _layout(fig, t, height, RADIUS_TITLE, "Weight", None, ".0%", hovermode="x unified", annotations=[label])
+    _radius_axis(fig, zero_at, float(x.max()))
+    fig.update_layout(xaxis=dict(hoverformat=".3g"))
+    try:  # plotly 6.3 and later: a plain title instead of the axis position (radius 0 sits at a break)
+        fig.update_layout(xaxis=dict(unifiedhovertitle=dict(text="Minimax weights")))
+    except ValueError:
+        pass
+    fig.update_layout(yaxis=dict(range=None if has_neg else [0, 1], zeroline=has_neg, zerolinecolor=t["axis"]),
+                      legend=dict(traceorder="normal"))
+    return fig
+
+
+def dro_cv_plotly(data: ChartData, height: int = 360, dark: bool = False):
+    """Out-of-sample cost of each cross-validation fold against the radius, with each fold's best radius."""
+    import plotly.graph_objects as go
+
+    d = data.dro
+    if d is None or d.cv is None:
+        return None
+    t = DARK if dark else LIGHT
+    cv = d.cv
+    mult = cv.grid / d.scale
+    x, zero_at = radius_positions(mult)
+    rel, mean, yr = cv_view(d)
+    texts = [multiple_text(m) for m in mult]
+    fmt = "+.3%" if yr is not None and yr[1] < 0.004 else "+.2%"
+    fig = go.Figure()
+    for i, (a, b) in enumerate(cv.blocks):
+        fig.add_trace(go.Scatter(
+            x=x, y=rel[i], mode="lines", name="Each fold (a held-out block)", legendgroup="folds", showlegend=i == 0,
+            line=dict(color=t["other"], width=1.2), customdata=texts,
+            hovertemplate=f"Fold {i + 1} (held-out returns {a + 1} to {b + 1})<br>Radius %{{customdata}}: "
+                          f"%{{y:{fmt}}}<extra></extra>", meta={"role": "other"},
+        ))
+    fig.add_trace(go.Scatter(
+        x=x, y=mean, mode="lines+markers", name=f"Mean of the {cv.folds} folds", line=dict(color=t["series1"], width=2.4),
+        marker=dict(size=6, color=t["series1"]), customdata=texts,
+        hovertemplate=f"Mean over the folds<br>Radius %{{customdata}}: %{{y:{fmt}}}<extra></extra>",
+        meta={"role": "series1"},
+    ))
+    best = [int(np.argmin(row)) for row in cv.costs]
+    fig.add_trace(go.Scatter(
+        x=[x[j] for j in best], y=[rel[i, j] for i, j in enumerate(best)], mode="markers", name="Each fold's best radius",
+        marker=dict(size=10, color=t["ink"], line=dict(color=t["surface"], width=1.5)),
+        customdata=[f"Fold {i + 1}: radius {texts[j]}" for i, j in enumerate(best)],
+        hovertemplate=f"%{{customdata}}, %{{y:{fmt}}}<extra></extra>", meta={"role": "ink"},
+    ))
+    lo, hi = yr if yr is not None else (float(min(rel.min(), 0.0)), float(rel.max()))
+    cx = d.radius_multiple if d.radius_multiple > 0 else zero_at
+    _vline(fig, cx, lo, hi, t, f"{dro_chosen_text(d)} (mean of the folds' best)")
+    _layout(fig, t, height, RADIUS_TITLE, "Change in out-of-sample cost", None, fmt.lstrip("+"),
+            hovermode="closest", hoverdistance=20)
+    _radius_axis(fig, zero_at, float(x.max()))
+    fig.update_layout(yaxis=dict(range=list(yr) if yr is not None else None, zeroline=True, zerolinecolor=t["axis"]))
+    return fig
+
+
+def robust_plotly(data: ChartData, height: int = 480, dark: bool = False):
+    """The robust mean-variance frontier in worst-case terms, where its portfolios sit under the run's
+    estimates, the efficient frontier, and the Wasserstein DRO portfolio with its worst case."""
+    import plotly.graph_objects as go
+
+    d = data.dro
+    if d is None or not d.robust:
+        return None
+    t = DARK if dark else LIGHT
+    f = data.frontier
+    slot = (SLOTS_DARK if dark else SLOTS_LIGHT)[ROLE_SLOT["dro"]]
+    role = f"slot{ROLE_SLOT['dro']}"
+    fig = go.Figure()
+    x, y = _points(f.efficient)
+    fig.add_trace(go.Scatter(
+        x=x, y=y, mode="lines", name="Efficient frontier (the run's estimates)", line=dict(color=t["series1"], width=2.2),
+        text=[_hover(p, f.assets, "Efficient portfolio", _dro_hover(data, p)) for p in f.efficient],
+        hovertemplate="%{text}<extra></extra>", meta={"role": "series1"},
+    ))
+    rp = d.robust
+
+    def robust_hover(q) -> str:
+        return _hover(q.portfolio, f.assets, "Robust frontier portfolio",
+                      f"Worst case: return {q.worst_return:.2%}, volatility {q.worst_volatility:.2%}<br>")
+
+    fig.add_trace(go.Scatter(
+        x=[q.portfolio.volatility for q in rp], y=[q.portfolio.expected_return for q in rp], mode="lines",
+        name="Robust portfolios at the run's estimates", line=dict(color=slot, width=1.6, dash="dot"),
+        text=[robust_hover(q) for q in rp], hovertemplate="%{text}<extra></extra>", meta={"role": role},
+    ))
+    fig.add_trace(go.Scatter(
+        x=[q.worst_volatility for q in rp], y=[q.worst_return for q in rp], mode="lines",
+        name="Robust frontier: worst case in the ball", line=dict(color=slot, width=2.4, dash="dash"),
+        text=[robust_hover(q) for q in rp], hovertemplate="%{text}<extra></extra>", meta={"role": role},
+    ))
+    p = d.portfolio
+    e = d.evaluate(p.weights)
+    name = p.label or "Wasserstein DRO"
+    fig.add_trace(go.Scatter(
+        x=[p.volatility, e["worst_case_volatility"]], y=[p.expected_return, e["worst_case_return"]], mode="lines",
+        line=dict(color=t["ink2"], width=1, dash="dot"), hoverinfo="skip", showlegend=False, meta={"role": "ink2"},
+    ))
+    hover = _hover(p, f.assets, name, _dro_hover(data, p))
+    fig.add_trace(go.Scatter(
+        x=[p.volatility], y=[p.expected_return], mode="markers+text", name=_esc(name), text=[_esc(name)],
+        textposition="middle right", textfont=dict(color=t["ink"], size=12),
+        marker=dict(symbol=ROLE_SYMBOL["dro"][0], size=PLOTLY_SIZE["dro"], color=slot, line=dict(color=t["surface"], width=1.5)),
+        customdata=[hover], hovertemplate="%{customdata}<extra></extra>", meta={"role": role},
+    ))
+    fig.add_trace(go.Scatter(
+        x=[e["worst_case_volatility"]], y=[e["worst_case_return"]], mode="markers+text", name="Its worst case",
+        text=["its worst case"], textposition="middle right", textfont=dict(color=t["ink"], size=12),
+        marker=dict(symbol="cross-open", size=PLOTLY_SIZE["dro"], color=slot, line=dict(width=2)),
+        customdata=[hover], hovertemplate="%{customdata}<extra></extra>", meta={"role": role, "ring": True},
+    ))
+    _layout(fig, t, height, "Volatility (annualised standard deviation)", "Expected return (annualised)",
+            hovermode="closest", hoverdistance=24)
     return fig
 
 
@@ -1394,6 +1779,9 @@ def html_report(data: ChartData, *, extra_rows: dict | None = None, warnings: Se
         "growth": div(growth_plotly(data), "growth"),
         "drawdown": div(drawdown_plotly(data), "drawdown"),
         "dsr": div(dsr_plotly(data), "dsr"),
+        "robust": div(robust_plotly(data), "robust"),
+        "dro_path": div(dro_path_plotly(data), "dro_path"),
+        "dro_cv": div(dro_cv_plotly(data), "dro_cv"),
     }
     if plotlyjs == "cdn":
         lib = f'<script src="https://cdn.plot.ly/plotly-{po.get_plotlyjs_version()}.min.js" charset="utf-8"></script>'
@@ -1451,6 +1839,34 @@ def html_report(data: ChartData, *, extra_rows: dict | None = None, warnings: Se
         dsr_html = f"""<h2>Deflated Sharpe ratio</h2>
 <p class="sub">{_esc(d.verdict())}. Probability that a portfolio's true Sharpe ratio beats SR0, the best that the same search would show without skill, allowing for skewness and fat tails (Bailey and López de Prado, 2014). {_esc(dsr_subtitle(data))}.</p>{notes_html}
 <div class="card">{charts["dsr"]}</div>"""
+    dro_html = ""
+    if data.dro is not None:
+        d = data.dro
+        notes_html = "".join(f'<p class="note">{_esc(n)}</p>' for n in d.notes)
+        level = f"{d.settings.cvar_level:.0%}"
+        dro_rows = [[a.label, _fmt(a.expected_return), _fmt(a.dro.get("worst_case_return")), _fmt(a.volatility),
+                     _fmt(a.dro.get("worst_case_volatility")), _fmt(a.dro.get("cvar_period")),
+                     _fmt(a.dro.get("worst_case_cvar_period")), _fmt(a.dro.get("worst_case_cost_period"))]
+                    for a in analytics or [] if a.dro]
+        dro_table = ""
+        if dro_rows:
+            dro_table = f"""<p class="note">Worst case over the ball for each key portfolio. Return and volatility are a year, from the run's estimates; CVaR {level} (the mean loss in the worst {1 - d.settings.cvar_level:.0%} of periods) and the cost (mean loss + {d.settings.risk_aversion:g} x CVaR) are per period, from the returns. The Wasserstein DRO portfolio has the lowest worst-case cost within your limits.</p>
+<div class="card">{_table(["Portfolio", "Return", "Worst-case return", "Volatility", "Worst-case volatility", f"CVaR {level}", "Worst-case CVaR", "Worst-case cost"], dro_rows)}</div>"""
+        robust_part = ""
+        if charts["robust"]:
+            robust_part = f"""<p class="sub">Robust mean-variance frontier (Blanchet, Chen and Zhou, 2022): dashed, the worst-case return and volatility of each robust portfolio over every distribution within the radius; dotted, where the same portfolios sit under the run's estimates. The gap to the efficient frontier is the price of robustness at this radius.</p>
+<div class="card">{charts["robust"]}</div>"""
+        cv_part = ""
+        if charts["dro_cv"]:
+            cv_part = f"""<p class="sub">How the radius was chosen: blocked {d.cv.folds}-fold cross-validation. Each fold fits the portfolio on the other blocks at every radius and scores it on its own block; the radius in use is the mean of the folds' best radii. Values are the change in out-of-sample cost against radius 0, so below zero robustness helped.{" The axis stops at 2.5 times the deepest dip; double-click the chart to see all." if cv_view(d)[2] is not None else ""}</p>
+<div class="card">{charts["dro_cv"]}</div>"""
+        dro_html = f"""<h2>Wasserstein DRO (minimax)</h2>
+<p class="sub">{_esc(dro_subtitle(d))}. The portfolio with the best worst case of mean loss plus CVaR over every return distribution within a Wasserstein distance of the history (Mohajerin Esfahani and Kuhn, 2018). In-sample, like the history it is built on.</p>{notes_html}
+{robust_part}
+<p class="sub">Minimax weights as the radius grows: at 0 the historical mean-CVaR optimum, towards equal weight as the ball widens.</p>
+<div class="card">{charts["dro_path"]}</div>
+{cv_part}
+{dro_table}"""
     themes = json.dumps({"light": LIGHT, "dark": DARK})
     slots = json.dumps({"light": SLOTS_LIGHT + [OTHER_LIGHT], "dark": SLOTS_DARK + [OTHER_DARK]})
     corr_rows = [[a, *[f"{(round(data.inputs.corr[i, j], 2) or 0.0):.2f}" for j in range(len(assets))]] for i, a in enumerate(assets)]
@@ -1464,6 +1880,7 @@ def html_report(data: ChartData, *, extra_rows: dict | None = None, warnings: Se
 <p class="sub">{_esc(data.subtitle)}</p>
 <div class="card">{charts["frontier"]}</div>
 {dsr_html}
+{dro_html}
 <h2>Allocation along the efficient frontier</h2>
 <p class="sub">Weights of each frontier portfolio, from the GMV (left) to the highest-return end (right). Hover for exact weights.</p>
 <div class="card">{charts["weights"]}</div>

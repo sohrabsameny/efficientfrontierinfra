@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.5 (2026-12-15)
+
+Portfolios for the worst case: Wasserstein distributionally robust optimisation (minimax).
+
+- **Wasserstein DRO portfolio.** Every run with price history finds the portfolio with the best
+  worst case of mean loss plus CVaR over every return distribution within a Wasserstein distance
+  of the history (Mohajerin Esfahani and Kuhn, 2018). With Euclidean distance and returns allowed
+  anywhere, the paper's Corollary 5.1 turns the inner maximum into the historical objective plus
+  r(1 + ρ/(1 − β))‖w‖₂, so one convex problem solves it under all your limits. It is marked with a
+  filled cross in the equal-weight colour (the weights move towards equal weight as the radius
+  grows) and a dotted line in the history charts.
+- **Radius by blocked 5-fold cross-validation**, as in the paper: each block of consecutive
+  returns is held out in turn, the portfolio is fitted on the rest at every radius of a grid and
+  scored on the held-out block, and the radius is the mean of the blocks' best radii. The grid and
+  the reported radius are in median asset volatilities per period, so one scale fits daily, weekly
+  and monthly data. Fewer folds with short histories (with a note); below 40 returns, set the
+  radius yourself. Your own radius, in those units or in returns per period, the CVaR level, its
+  weight and the number of folds are settings: `analysis.dro`, *More settings*, `--dro-*` flags.
+- **Robust mean-variance frontier** (Blanchet, Chen and Zhou, 2022): the worst-case volatility
+  √(w'Σw) + r‖w‖₂ minimised for each worst-case return μ'w − r‖w‖₂, over the type-2 ball of the
+  same radius, plotted in worst-case terms beside the efficient frontier together with where the
+  same portfolios sit under the run's estimates.
+- **Worst cases for every key portfolio**: worst-case return and volatility a year, CVaR and
+  worst-case CVaR a period, and the worst-case cost, in the tables, hovers and portfolio cards.
+  The Wasserstein DRO portfolio has the lowest worst-case cost within your limits, which the tests
+  check against thousands of random feasible portfolios.
+- **Charts and outputs.** A *Wasserstein DRO* tab with the robust frontier, the minimax weights
+  against the radius and the cross-validation curves; `dro_*.png`, `robust_frontier_*.png`,
+  `dro_path_*.csv` and `robust_frontier_*.csv`; `wasserstein_dro` and per-portfolio `worst_case`
+  in the JSON report; `chart=dro` and `chart=robust_frontier` in the REST API.
+- **Command line.** Out-of-range `--dsr-*` and `--dro-*` values now end with a plain error message
+  instead of a traceback.
+- **Project.** `src/efrontier/dro.py`, `tests/test_dro.py` (the closed forms against explicit
+  worst-case distributions, the minimax property, the cross-validation, the robust frontier's
+  bound); 164 offline tests.
+
 ## v0.4 (2026-12-15)
 
 The portfolio most likely to beat luck: the deflated Sharpe ratio.

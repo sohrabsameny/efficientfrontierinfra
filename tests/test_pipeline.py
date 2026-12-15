@@ -64,7 +64,8 @@ def test_prices_run_writes_versioned_outputs(workspace, tmp_path):
     assert names == sorted(f"{stem}_{tag}.{ext}" for stem, ext in [
         ("asset_inputs", "csv"), ("correlation", "csv"), ("frontier_points", "csv"), ("portfolios", "csv"),
         ("growth", "csv"), ("report", "json"), ("frontier", "html"), ("frontier", "png"), ("weights", "png"),
-        ("risk", "png"), ("correlation", "png"), ("history", "png"), ("dsr", "png"),
+        ("risk", "png"), ("correlation", "png"), ("history", "png"), ("dsr", "png"), ("dro_path", "csv"),
+        ("robust_frontier", "csv"), ("dro", "png"), ("robust_frontier", "png"),
     ])
     report = json.loads(res.outputs["report_json"].read_text())
     assert report["tool"]["version"] == __version__
@@ -72,7 +73,7 @@ def test_prices_run_writes_versioned_outputs(workspace, tmp_path):
     assert report["estimation"]["frequency"] == "weekly"
     assert set(report["reference_portfolios"]) == {"equal_weight", "inverse_volatility", "risk_parity", "max_diversification"}
     labels = [a["label"] for a in report["portfolio_analytics"]]
-    assert labels[:4] == ["Min variance (GMV)", "Max Sharpe", "Max DSR", "Highest return"]
+    assert labels[:5] == ["Min variance (GMV)", "Max Sharpe", "Max DSR", "Wasserstein DRO", "Highest return"]
     assert "realised_cagr" in report["portfolio_analytics"][0]["in_sample_history"]
     assert 0 <= report["portfolio_analytics"][0]["deflated_sharpe"]["dsr"] <= 1
     dsr = report["deflated_sharpe"]
@@ -82,10 +83,16 @@ def test_prices_run_writes_versioned_outputs(workspace, tmp_path):
     best = dsr["best"]["weights"]
     assert best["BTC"] <= 0.2 + 1e-7 and best["SPY"] + best["SAP.DE"] <= 0.6 + 1e-7  # the run's limits hold
     assert dsr["best"]["dsr"] >= max(p["dsr"] for p in dsr["frontier"]) - 1e-9
+    dro = report["wasserstein_dro"]
+    assert dro["available"] and dro["radius_from"] == "cross-validation" and len(dro["cross_validation"]["fold_radii"]) == 5
+    held = dro["portfolio"]["weights"]
+    assert held["BTC"] <= 0.2 + 1e-7 and held["SPY"] + held["SAP.DE"] <= 0.6 + 1e-7  # the run's limits hold here too
+    costs = [a["worst_case"]["worst_case_cost_period"] for a in report["portfolio_analytics"]]
+    assert dro["portfolio"]["worst_case_cost_period"] <= min(costs) + 1e-9
     assert set(report["asset_statistics"]) == {"SPY", "AGG", "GLD", "BTC", "SAP.DE"}
     html = res.outputs["report_html"].read_text()
     assert "Plotly" in html and "SAP SE" in html and "Key portfolios" in html and "Correlation matrix" in html
-    assert "Deflated Sharpe ratio" in html
+    assert "Deflated Sharpe ratio" in html and "Wasserstein DRO (minimax)" in html
     assert res.outputs["frontier_png"].stat().st_size > 20_000
     points = res.outputs["frontier_csv"].read_text().splitlines()[0]
     assert "w_SPY" in points and "rc_SPY" in points and ",dsr" in points
@@ -98,6 +105,8 @@ def test_moments_run(tmp_path):
     assert res.report()["run"]["mode"] == "moments"
     assert res.dsr is None and "price history" in res.report()["deflated_sharpe"]["reason"]
     assert not any("deflated" in w for w in res.warnings)  # expected for direct inputs, so no warning
+    assert res.dro is None and "price history" in res.report()["wasserstein_dro"]["reason"]
+    assert not any("Wasserstein" in w for w in res.warnings)
 
 
 def test_unknown_asset_without_llm(workspace, monkeypatch):

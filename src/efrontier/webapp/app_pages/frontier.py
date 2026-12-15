@@ -185,6 +185,29 @@ with st.form("frontier_settings"):
                 help="Used when SR\u2080 comes from an N: the variance of the annualised Sharpe ratios across your "
                      "trials, as in the paper (0.5 in its example). 0 uses 1/(T-1) per period, the variance of a "
                      "Sharpe ratio estimate without skill.")
+        st.markdown("**Wasserstein DRO**: the portfolio with the best worst case over every return distribution close "
+                    "to the history (minimax), and the robust mean-variance frontier.")
+        f1, f2, f3 = st.columns(3, gap="large")
+        with f1:
+            dro_on = st.toggle("Find the Wasserstein DRO portfolio", True, key="set_dro", persist_state="session",
+                               help="Marks the minimax portfolio (best worst-case mean loss plus CVaR) on the charts")
+            robust_on = st.toggle("Robust mean-variance frontier", True, key="set_dro_robust", persist_state="session",
+                                  help="Worst-case return and volatility over a ball of the same radius")
+        with f2:
+            dro_radius = st.number_input(
+                "Your own radius (0 = cross-validation)", min_value=0.0, max_value=10.0, value=0.0, step=0.01,
+                format="%.3f", key="set_dro_radius", persist_state="session",
+                help="In median asset volatilities a period, so the same value fits daily, weekly and monthly data: "
+                     "0.1 lets the historical returns move by a tenth of a typical asset's volatility on average. "
+                     "0 chooses the radius by blocked cross-validation.")
+            dro_folds = st.slider("Cross-validation folds", 2, 10, 5, key="set_dro_folds", persist_state="session",
+                                  help="Blocks of consecutive returns; each block needs at least 20 returns")
+        with f3:
+            dro_rho = st.number_input("Weight of the CVaR", min_value=0.0, max_value=100.0, value=1.0, step=0.5,
+                                      key="set_dro_rho", persist_state="session",
+                                      help="The objective is mean loss + this weight x CVaR")
+            dro_level = st.slider("CVaR level (%)", 80, 99, 95, key="set_dro_level", persist_state="session",
+                                  help="95 averages the losses of the worst 5% of periods")
 
     submitted = st.form_submit_button("Compute frontier", type="primary", icon=":material/play_arrow:")
 
@@ -249,6 +272,9 @@ def _build_config() -> dict:
             "dsr": {"enabled": dsr_on, "sr0_from": sr0_from, "trials": dsr_trials if dsr_trials >= 1 else None,
                     "trials_variance": dsr_var if dsr_var > 0 else None, "confidence": dsr_conf / 100,
                     "search": dsr_search},
+            "dro": {"enabled": dro_on, "radius": dro_radius if dro_radius > 0 else None, "radius_unit": "volatility",
+                    "risk_aversion": dro_rho, "cvar_level": dro_level / 100, "folds": dro_folds,
+                    "robust_frontier": robust_on},
         },
         "data": {"base_currency": base_ccy.strip().upper() or None},
     }

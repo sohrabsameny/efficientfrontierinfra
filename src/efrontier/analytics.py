@@ -16,7 +16,9 @@ Historical (only when price history was used; in-sample, so flattering for optim
   growth, realised volatility, Sortino ratio (downside deviation below the risk-free rate),
   maximum drawdown, Calmar ratio, and 95% historical VaR and expected shortfall per period;
 * the realised Sharpe ratio, skewness and kurtosis, and the probabilistic and deflated Sharpe
-  ratios against the run's benchmark (see ``efrontier.dsr``).
+  ratios against the run's benchmark (see ``efrontier.dsr``);
+* worst-case figures over the run's Wasserstein ball (see ``efrontier.dro``): expected return and
+  volatility a year, and the CVaR and mean-CVaR cost per period, historical and worst case.
 """
 
 from __future__ import annotations
@@ -125,6 +127,7 @@ class PortfolioAnalytics:
     within_constraints: bool | None = None
     history: dict = field(default_factory=dict)
     dsr: dict = field(default_factory=dict)  # DSRStats.to_dict() when the run has a DSR benchmark
+    dro: dict = field(default_factory=dict)  # DROResult.evaluate() when the run has a Wasserstein DRO
 
     def row(self) -> dict:
         """One flat record for tables and CSV files."""
@@ -144,6 +147,9 @@ class PortfolioAnalytics:
         out["realised_sharpe"] = self.dsr.get("realised_sharpe_annual")
         for k in ("skewness", "kurtosis", "psr_0", "dsr", "years_needed"):
             out[k] = self.dsr.get(k)
+        for k in ("worst_case_return", "worst_case_volatility", "cvar_period", "worst_case_cvar_period",
+                  "cost_period", "worst_case_cost_period"):
+            out[k] = self.dro.get(k)
         out.update({f"w_{a}": w for a, w in self.weights.items()})
         out.update({f"rc_{a}": rc for a, rc in self.risk_contributions.items()})
         return out
@@ -159,8 +165,9 @@ def analyse(
     periods_per_year: float | None = None,
     rf: float | None = None,
     dsr=None,
+    dro=None,
 ) -> PortfolioAnalytics:
-    """``dsr`` is the run's ``DSRResult`` (anything with ``evaluate(weights)``), for the DSR scores."""
+    """``dsr`` and ``dro`` are the run's ``DSRResult`` and ``DROResult`` (anything with ``evaluate(weights)``)."""
     w = portfolio.weights
     var95, es95 = parametric_var(portfolio.expected_return, portfolio.volatility)
     rc = risk_contributions(w, inputs.cov)
@@ -181,6 +188,7 @@ def analyse(
         within_constraints=None if constraints is None else constraints.max_violation(w) <= 1e-7,
         history=hist,
         dsr={} if dsr is None else dsr.evaluate(w).to_dict(),
+        dro={} if dro is None else dro.evaluate(w),
     )
 
 

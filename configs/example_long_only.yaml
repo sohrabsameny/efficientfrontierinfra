@@ -1,4 +1,4 @@
-# efrontier v0.4: a diversified long-only portfolio from market data
+# efrontier v0.5: a diversified long-only portfolio from market data
 name: long_only_mix
 assets:
   - SPY              # US equities (built-in registry key)
@@ -30,6 +30,12 @@ analysis:
     sr0_from: simulated      # your search on no-skill resamples; or assets, effective_assets
     trials: null             # or count every configuration you tried (overrides sr0_from)
     confidence: 0.95
+  dro:                       # Wasserstein DRO (Mohajerin Esfahani and Kuhn, 2018): the best worst case
+    radius: null             # null: blocked 5-fold cross-validation; or your radius, e.g. 0.1
+    radius_unit: volatility  # radius in median asset volatilities a period; or return (per period)
+    cvar_level: 0.95         # objective: mean loss + risk_aversion x CVaR of the worst 5% of periods
+    risk_aversion: 1.0
+    robust_frontier: true    # also the robust mean-variance frontier (Blanchet, Chen and Zhou, 2022)
 plot:
   random_portfolios: 2000
 data:

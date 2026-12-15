@@ -25,6 +25,8 @@ from .config import LLMConfig, RunConfig
 from .data import CurrencyConverter, DataSource, PriceCache, default_sources
 from .data.base import normalise_prices
 from .data.manual import MAX_ROWS, ManualSource, ManualStore, MemoryManualStore, ParsedSeries, parse_series, read_table
+from .dro import DROResult, DROSettings
+from .dro import compute as compute_dro
 from .dsr import DSRResult, DSRSettings
 from .dsr import compute as compute_dsr
 from .errors import EfrontierError, InputError, UnconfirmedAssetError, UnknownAssetError
@@ -284,6 +286,8 @@ class RunResult:
     customs: dict[str, Portfolio] = field(default_factory=dict)
     dsr: DSRResult | None = None
     dsr_note: str | None = None  # why there is no deflated Sharpe ratio, when there is none
+    dro: DROResult | None = None
+    dro_note: str | None = None  # why there is no worst-case portfolio, when there is none
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
     outputs: dict[str, Path] = field(default_factory=dict)
     version: str = __version__
@@ -303,13 +307,15 @@ class RunResult:
         return key
 
     def key_portfolios(self) -> dict[str, Portfolio]:
-        """GMV, maximum Sharpe, maximum DSR, highest return, reference and custom portfolios, by label."""
+        """GMV, maximum Sharpe, maximum DSR, worst-case (DRO), highest return, reference and custom portfolios."""
         f = self.frontier
         out = {"Min variance (GMV)": f.gmv}
         if f.tangency is not None:
             out["Max Sharpe"] = f.tangency
         if self.dsr is not None:
             out[self.dsr.best.label or "Max DSR"] = self.dsr.best
+        if self.dro is not None:
+            out[self.dro.portfolio.label or "Wasserstein DRO"] = self.dro.portfolio
         if f.max_return is not None:
             out["Highest return"] = f.max_return
         for ref in self.references.values():
@@ -321,7 +327,7 @@ class RunResult:
     def analyse(self, portfolio: Portfolio, label: str | None = None) -> PortfolioAnalytics:
         return analyse(
             portfolio, self.inputs, label=label, constraints=self.frontier.constraints, returns=self.returns,
-            periods_per_year=self.periods_per_year, rf=self.frontier.risk_free_rate, dsr=self.dsr,
+            periods_per_year=self.periods_per_year, rf=self.frontier.risk_free_rate, dsr=self.dsr, dro=self.dro,
         )
 
     def analytics(self) -> list[PortfolioAnalytics]:
@@ -633,6 +639,9 @@ def run(
     dsr, dsr_note = _deflated_sharpe(config, inputs, frontier, estimation, progress)
     if dsr is None and dsr_note and config.analysis.dsr.enabled and estimation is not None:
         warnings.append(f"deflated Sharpe ratio skipped: {dsr_note}")
+    dro, dro_note = _robust(config, inputs, frontier, estimation, progress)
+    if dro is None and dro_note and config.analysis.dro.enabled and estimation is not None:
+        warnings.append(f"Wasserstein DRO skipped: {dro_note}")
     result = RunResult(
         config=config,
         assets=assets,
@@ -647,6 +656,8 @@ def run(
         customs=customs,
         dsr=dsr,
         dsr_note=dsr_note,
+        dro=dro,
+        dro_note=dro_note,
     )
     if write_outputs:
         from .report import write_outputs as _write
@@ -672,6 +683,24 @@ def _deflated_sharpe(config: RunConfig, inputs: MarketInputs, frontier: Frontier
         settings = DSRSettings(sr0_from=c.sr0_from, trials=c.trials, trials_variance=c.trials_variance,
                                confidence=c.confidence, search=c.search, simulations=c.simulations)
         return compute_dsr(estimation.returns, inputs, frontier, estimation.periods_per_year,
+                           config.risk_free_rate, settings), None
+    except EfrontierError as exc:
+        return None, str(exc)
+
+
+def _robust(config: RunConfig, inputs: MarketInputs, frontier: FrontierResult,
+            estimation: EstimationResult | None, progress: Progress) -> tuple[DROResult | None, str | None]:
+    """The worst-case (Wasserstein DRO) portfolio and robust frontier, or None with the reason."""
+    c = config.analysis.dro
+    if not c.enabled:
+        return None, "switched off in the settings"
+    if estimation is None:
+        return None, "it needs price history (returns over time); direct inputs have none"
+    progress("solving the Wasserstein DRO portfolio ...")
+    try:
+        settings = DROSettings(radius=c.radius, radius_unit=c.radius_unit, risk_aversion=c.risk_aversion,
+                               cvar_level=c.cvar_level, folds=c.folds, robust_frontier=c.robust_frontier)
+        return compute_dro(estimation.returns, inputs, frontier, estimation.periods_per_year,
                            config.risk_free_rate, settings), None
     except EfrontierError as exc:
         return None, str(exc)

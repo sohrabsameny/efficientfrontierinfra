@@ -132,6 +132,64 @@ returns, skewness −3, kurtosis 10, V = 0.5): with its closed form, DSR = 0.900
 0.9505 for N = 46. The **Deflated Sharpe** tab charts the DSR and PSR(0) of every frontier
 portfolio against the confidence level and lists them for the key portfolios.
 
+## Wasserstein DRO: the best worst case
+
+The history is one sample of returns, and the optimiser trusts it completely. **Distributionally
+robust optimisation** (DRO) instead optimises the worst case over every distribution close to the
+history. Closeness is the Wasserstein distance: the average distance, in return space, by which the
+historical return vectors must move to become another distribution. All distributions within
+radius r of the history form the **Wasserstein ball**; the **minimax** portfolio is the one whose
+worst case over the ball is best. It needs price history, so direct inputs have none.
+
+**The Wasserstein DRO portfolio** (a filled cross, in the equal-weight colour) minimises the worst
+case of mean loss plus ρ times the CVaR (Mohajerin Esfahani and Kuhn, 2018), where the loss is
+−R'w and CVaR_β is the mean loss in the worst 1 − β of periods (95% by default, ρ = 1):
+
+min_w max_{P: W₁(P, P̂) ≤ r} E_P[−R'w] + ρ CVaR_β,P(−R'w)
+
+* The loss is piecewise linear in the returns, with slopes 1 and 1 + ρ/(1 − β) along −w (the
+  paper's equation 26). With Euclidean distance and returns allowed anywhere, its Corollary 5.1
+  gives the inner maximum in closed form: the historical objective plus r(1 + ρ/(1 − β))‖w‖₂. So
+  the minimax portfolio solves one convex problem (cvxpy with Clarabel) under all your limits.
+* The worst case pushes the returns of the tail periods further against the portfolio. It lowers
+  the mean return by r‖w‖₂ and raises the CVaR by r‖w‖₂/(1 − β); both happen in the same
+  distribution. The tables report the worst-case return a year, P(μ'w/P − r‖w‖₂) with P periods
+  a year, and the worst-case CVaR a period.
+* The penalty grows with ‖w‖₂, the concentration of the weights. As r grows the weights move from
+  the historical mean-CVaR optimum (r = 0) towards equal weights (the paper's Proposition 7.2;
+  Pflug, Pichler and Wozabal, 2012). The **Wasserstein DRO** tab charts the weights against r.
+* With short selling and no position limits, each position is capped at twice the frontier's
+  largest, as in the DSR search, so that the problem at small r stays bounded; a note appears if
+  the result rests on the cap.
+
+**The radius, by blocked 5-fold cross-validation** (the paper's k-fold method; *More settings →
+Wasserstein DRO*, or `analysis.dro`). The returns are cut into 5 consecutive blocks. For each
+block, the portfolio is fitted on the other four at every radius of a grid and scored on the
+held-out block by the same cost, mean loss plus ρ CVaR. Each block's best radius is the one with
+the lowest held-out cost, and the radius in use is the mean of the five. The grid is 0 and 1, 2, 3,
+5 and 7 times 10⁻³ to 10⁰ of the median asset volatility per period, so daily, weekly and monthly
+data share one scale; the radius is reported in those units and in returns a period. Consecutive
+blocks keep the time order, which random folds would mix. Each block needs at least 20 returns:
+with fewer than 100 returns there are fewer folds (a note says so), and below 40 there is no
+cross-validation, so set the radius yourself. The paper's radii shrink roughly as 1/√N with N
+returns: with more data, the history itself is trusted more.
+
+**The robust mean-variance frontier** (Blanchet, Chen and Zhou, 2022) applies the same idea to
+mean and variance, over the ball of distributions within root-mean-square distance r (a type-2
+Wasserstein ball, which lies inside the type-1 ball of the same radius, because W₁ ≤ W₂). Their
+Theorem 1 gives the worst case in closed form, for the mean m and covariance S of the centre:
+
+* worst-case volatility √(w'Sw) + r‖w‖₂, worst-case mean m'w − r‖w‖₂;
+* the robust frontier minimises the first for each target of the second, under your limits.
+
+Here m and S are the run's estimates per period, so the robust frontier is built around the same
+inputs as the efficient frontier and equals it at r = 0. The chart shows its worst-case return and
+volatility a year (dashed) and where the same portfolios sit under the run's estimates (dotted);
+the gap to the efficient frontier is the price of robustness at this radius.
+
+Every key portfolio gets the same worst-case figures, so you can compare them: the Wasserstein DRO
+portfolio has the lowest worst-case cost among all portfolios within your limits, by construction.
+
 ## Measures in the tables
 
 * **Expected return, volatility, Sharpe ratio**: annualised, from the inputs above.
@@ -151,6 +209,8 @@ portfolio against the confidence level and lists them for the key portfolios.
 * **DSR and PSR(0)** (with price history only): see above, with the realised Sharpe ratio
   (annualised), skewness and kurtosis they rest on. Values are shown rounded down, so 94.96%
   reads 94.9% and never looks like a pass at 95%.
+* **Worst-case return, volatility, CVaR and cost** (with price history only): over the run's
+  Wasserstein ball, see above. CVaR and cost are per period, from the returns.
 
 ## Where the estimates mislead
 
@@ -165,6 +225,10 @@ portfolio against the confidence level and lists them for the key portfolios.
   assets in this run, not the other asset sets, windows and settings you tried first; enter your
   own N to include them. It also treats returns as independent from one period to the next, so
   autocorrelated series (smoothed NAVs, for example) look more reliable than they are.
+* **Robustness has a radius.** The Wasserstein DRO protects against distributions within its
+  radius of the history, chosen by cross-validation on the same history. A crash unlike anything in
+  the window can lie outside the ball, and with few returns the folds are short and the radius is
+  noisy. A larger radius of your own buys more protection at the cost of expected return.
 * **Data quality.** Market data can have gaps, splits or errors; the data notes report gaps,
   stale histories and conversions. Check new assets on the Your assets page.
 * **Not advice.** The tool is for analysis and education. It does not account for costs, taxes,

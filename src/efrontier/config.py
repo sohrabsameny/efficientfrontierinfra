@@ -111,6 +111,28 @@ class DSRConfig(_Strict):
     )
 
 
+class DROConfig(_Strict):
+    """Wasserstein distributionally robust (minimax) portfolio and frontier; needs price history."""
+
+    enabled: bool = True
+    radius: float | None = Field(
+        default=None, ge=0,
+        description="Radius of the Wasserstein ball around the historical returns; null chooses it by blocked "
+                    "k-fold cross-validation",
+    )
+    radius_unit: Literal["volatility", "return"] = Field(
+        default="volatility",
+        description="volatility: radius in multiples of the median asset volatility per period (the same for daily, "
+                    "weekly and monthly data); return: radius in return units per period, as in the papers",
+    )
+    risk_aversion: float = Field(default=1.0, ge=0, le=100,
+                                 description="Weight of the CVaR against the mean loss in the objective")
+    cvar_level: float = Field(default=0.95, ge=0.5, lt=1,
+                              description="CVaR level: 0.95 averages the worst 5% of periods")
+    folds: int = Field(default=5, ge=2, le=10, description="Folds of the cross-validation (blocks of consecutive returns)")
+    robust_frontier: bool = Field(default=True, description="Also compute the robust mean-variance frontier")
+
+
 class AnalysisConfig(_Strict):
     reference_portfolios: list[ReferenceName] = Field(
         default_factory=lambda: ["equal_weight", "inverse_volatility", "risk_parity", "max_diversification"],
@@ -121,6 +143,8 @@ class AnalysisConfig(_Strict):
     )
     normalise_custom: bool = Field(default=True, description="Rescale custom weights that do not sum to 1")
     dsr: DSRConfig = Field(default_factory=DSRConfig, description="The portfolio with the highest deflated Sharpe ratio")
+    dro: DROConfig = Field(default_factory=DROConfig,
+                           description="The worst-case (Wasserstein DRO) portfolio and the robust frontier")
 
 
 class LLMConfig(_Strict):

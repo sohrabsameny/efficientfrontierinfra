@@ -1,4 +1,4 @@
-# efrontier v0.4: frontier from your own capital-market assumptions (no market data needed)
+# efrontier v0.5: frontier from your own capital-market assumptions (no market data needed)
 name: assumptions
 moments:
   assets: [Bonds, Equities, Real_estate, Gold, Crypto]
