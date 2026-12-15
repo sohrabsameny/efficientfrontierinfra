@@ -83,6 +83,8 @@ class ManualAssetRequest(BaseModel):
     values: Literal["prices", "returns_pct", "returns"] = "prices"
     currency: str | None = Field(default=None, description="ISO code; converted to the base currency in runs")
     asset_class: str = "other"
+    category: str | None = Field(default=None, description="equities, bonds, real_estate, commodities, crypto, "
+                                 "currencies or other; null follows the asset class")
     date_column: str | None = None
     value_column: str | None = None
     dayfirst: bool | None = Field(default=None, description="true: 03/04/2024 is 3 April; null: detect")
@@ -172,8 +174,9 @@ def create_app(workspace: Workspace | None = None) -> FastAPI:
             filename = req.filename
         spec, parsed = ws().add_manual_asset(
             req.key, data, name=req.name, filename=filename, kind=req.values, currency=req.currency,
-            asset_class=req.asset_class, date_column=req.date_column, value_column=req.value_column,
-            dayfirst=req.dayfirst, sheet=req.sheet, aliases=req.aliases, overwrite=req.overwrite,
+            asset_class=req.asset_class, category=req.category, date_column=req.date_column,
+            value_column=req.value_column, dayfirst=req.dayfirst, sheet=req.sheet, aliases=req.aliases,
+            overwrite=req.overwrite,
         )
         return {"asset": spec.model_dump(mode="json", exclude_none=True), "summary": parsed.summary(),
                 "warnings": parsed.warnings}

@@ -1,6 +1,6 @@
 # Adding assets, including your own data
 
-efrontier v0.7. This guide covers every way to bring an asset into a frontier, with exact rules for
+efrontier v0.8. This guide covers every way to bring an asset into a frontier, with exact rules for
 files of your own.
 
 ## Which way to use
@@ -9,7 +9,7 @@ files of your own.
 |---|---|---|
 | A common ETF, index or coin (SPY, AGG, GLD, BTC ...), gold or silver, Brent oil, real estate, Treasuries | the built-in list and the shared catalogue | already there; see *Your assets → Built-in and shared assets* |
 | A symbol that Yahoo Finance, CoinGecko or Binance knows, or a FRED series | **Market symbol** | web app: *Add assets → Market symbol*; command line: `efrontier assets add-manual`; config: `yahoo:VWRL.L`, `fred:DCOILBRENTEU` |
-| A product with a fixed yearly growth, on its own or on top of another asset | **Synthetic asset** | config or command line: `synthetic:compound:12%:2000-08-30:yahoo:GC=F` |
+| A product with a fixed yearly growth, on its own, on top of another asset, or held as notes | **Synthetic asset** | config or command line: `synthetic:compound:12%:2000-08-30:yahoo:GC=F`, `synthetic:note:6%:2y:2000-08-30` |
 | Your own prices or returns: a fund NAV, a private asset, a portfolio you track, an index you compute | **Your own data** | web app: *Add assets → Your own data*; command line: `efrontier assets import`; REST: `POST /assets/manual`; Python: `Workspace.add_manual_asset` |
 | A name but no symbol | **Find with an LLM** (your Anthropic or OpenRouter key) | web app: *Add assets → Find with an LLM*; command line: `efrontier assets add "Emaar Properties"` |
 | No history at all: assumed returns, volatilities and correlations | **Direct inputs** | web app: *Direct inputs*; config: `moments:` |
@@ -84,7 +84,10 @@ Templates with twelve illustrative rows are on the *Add assets* page and from
 4. Choose what the values are: prices, returns in %, or returns as decimals.
 5. Check the preview: the number of values, the dates, the frequency found, the total return and
    the chart. Fix the date order or the columns if something looks wrong.
-6. Give the asset a **key** (a short code such as `MYFUND`), a name and its currency.
+6. Give the asset a **key** (a short code such as `MYFUND`), a name and its currency. Optional:
+   its asset class and its **category** (what it is exposed to: equities, bonds and cash, real
+   estate...), which places it in the asset picker's groups; left on *From the asset class*, a fund
+   goes under Other.
 7. Press **Add to your assets**. The asset is now selected on the **Frontier** page.
 8. On the Frontier page, set the return frequency to *Monthly* or *Auto* if your data is monthly,
    then press **Compute frontier**.
@@ -96,9 +99,9 @@ Templates with twelve illustrative rows are on the *Add assets* page and from
 ```bash
 efrontier assets template --values prices > my_fund.csv      # a template to fill in
 efrontier assets import MYFUND my_fund.csv --name "My fund" --currency EUR
-efrontier assets import PE_FUND pe_quarterly.csv --values returns_pct --day-first --class fund
+efrontier assets import PE_FUND pe_quarterly.csv --values returns_pct --day-first --class fund --category equities
 efrontier frontier SPY AGG MYFUND --frequency monthly --rf 0.04
-efrontier assets list --user-only
+efrontier assets list --user-only                             # grouped by category
 efrontier assets export --out my_assets.json                  # assets and imported data
 efrontier assets import-bundle my_assets.json
 efrontier assets remove MYFUND
@@ -196,6 +199,17 @@ risk-free rate, and the reference portfolios that divide by risk (inverse volati
 maximum diversification) are skipped, each with a note. With daily returns it shows a small
 volatility (about 0.2% a year) only because a Monday's return covers three calendar days.
 
+A real product that pays a fixed rate is a note, and a note's value moves with interest rates.
+`synthetic:note:6%:2y:2000-08-30` gives the 6% that risk: 1 US dollar on 30 August 2000 buys a
+2-year note paying 6% a year to maturity; at maturity the money buys the next one. Between
+maturities each note is valued at 6% plus the change in the 2-year Treasury yield (FRED `DGS2`)
+since it was bought, so it falls when yields rise and gains when they fall, less and less as
+maturity nears, and it is back on the 6% path at every maturity. Maturities of 1, 2, 3, 5, 7 and
+10 years use the Treasury yield of the same maturity; longer notes carry more rate risk. On real
+yields since 2000, the 2-year note had about 0.9% volatility a year and a worst fall of 1.4%; the
+5-year note about 2.5% and 4.3%. The model leaves out default and liquidity risk: the shared list
+has `JAAA`, a real fund of AAA-rated loan securitisations, for that comparison.
+
 ## Find with an LLM
 
 Describe the asset ("the Arbitrum token", "an MSCI World ETF in euros"). The model searches the
@@ -217,7 +231,9 @@ assets*.
 
 Only public data can be suggested (Yahoo Finance, Binance, CoinGecko, FRED, and synthetic assets
 built on them), never your own data, and only the symbol and its description are shared. Names
-and notes must be plain text without links. A suggestion needs at least 30 prices, the last one
+and notes must be plain text without links. Give the category (equities, bonds, real_estate,
+commodities, crypto, currencies or other) for an ETF or a fund: left empty, the asset class
+decides, and an ETF lands under Other. A suggestion needs at least 30 prices, the last one
 less than 30 days old (135 days for a monthly series, which is published later).
 
 ## Direct inputs

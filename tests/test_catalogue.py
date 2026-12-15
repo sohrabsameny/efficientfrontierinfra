@@ -73,10 +73,12 @@ def test_packaged_catalogue_is_valid():
         assert spec.provider in cat.SHAREABLE_PROVIDERS
         others = [*BUILTIN, *(s for s in loaded if s.key != spec.key)]
         fields = {"key": spec.key, "provider": spec.provider, "symbol": spec.symbol, "name": spec.name,
-                  "asset_class": spec.asset_class, "currency": spec.currency or "",
+                  "asset_class": spec.asset_class, "category": spec.category, "currency": spec.currency or "",
                   "aliases": ", ".join(spec.aliases), "notes": spec.notes or ""}
         again, problems = cat.validate_suggestion(fields, others)
         assert again is not None, (spec.key, problems)
+        assert again.category == spec.category
+    assert all(e.get("category") for e in entries), "every shared asset names its category"
 
 
 # --------------------------------------------------------------------------- registry layer
@@ -168,6 +170,10 @@ def test_issue_form_is_parsed():
     assert fields["key"] == "TSLA" and fields["name"] == "Tesla, Inc." and fields["aliases"] == "Tesla"
     blank = cat.parse_issue_form(_issue_body(key="X", provider="yahoo"), FORM)
     assert blank["currency"] == "" and blank["notes"] == ""
+    with_category = cat.parse_issue_form(_issue_body(**{**TSLA, "category": "Equities"}), FORM)
+    assert with_category["category"] == "Equities"
+    spec, problems = cat.validate_suggestion(with_category, shared=[])
+    assert not problems and spec.category == "equities"
     assert cat.parse_issue_form("just some text", FORM) == {}
 
 

@@ -434,13 +434,16 @@ def _portfolios_tab(result: RunResult) -> None:
 def _assets_tab(result: RunResult, data: ChartData, dark: bool) -> None:
     stats = result.asset_stats().reset_index()
     stats.insert(1, "name", [result.asset_label(k) for k in stats["asset"]])
-    sources = {a.spec.key: a.spec.source_ref for a in result.assets}
-    stats.insert(2, "source", [sources.get(k, "direct input") for k in stats["asset"]])
+    specs = {a.spec.key: a.spec for a in result.assets}
+    stats.insert(2, "category", [specs[k].category_label if k in specs else "" for k in stats["asset"]])
+    stats.insert(3, "type", [specs[k].instrument_type if k in specs else "Direct input" for k in stats["asset"]])
+    stats.insert(4, "source", [specs[k].source_ref if k in specs else "direct input" for k in stats["asset"]])
     pc = st.column_config.NumberColumn
     stats = _pct_cols(stats, ["expected_return", "volatility", "realised_cagr", "max_drawdown", "var_95_period",
                               "worst_period", "best_period"])
     st.dataframe(stats, hide_index=True, column_config={
-        "asset": st.column_config.TextColumn("Asset", pinned=True), "name": "Name", "source": "Source",
+        "asset": st.column_config.TextColumn("Asset", pinned=True), "name": "Name", "category": "Category",
+        "type": "Type", "source": "Source",
         "expected_return": _pct_column("Expected return"),
         "volatility": _pct_column("Volatility"),
         "sharpe": pc("Sharpe", format="%.2f"),

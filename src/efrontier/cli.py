@@ -29,6 +29,9 @@ from pathlib import Path
 from . import __version__
 from .errors import EfrontierError, InputError, UnconfirmedAssetError
 
+#: The same as efrontier.assets.CATEGORIES, kept here so that building the parser imports nothing heavy.
+CATEGORY_CHOICES = ("equities", "bonds", "real_estate", "commodities", "crypto", "currencies", "other")
+
 EXAMPLE_CONFIG = """\
 # efrontier v{version} example configuration
 name: example
@@ -302,9 +305,15 @@ def cmd_assets(args) -> int:
         if args.json:
             print(json.dumps([e.model_dump(mode="json", exclude_none=True) for e in entries], indent=2))
             return 0
-        print(f"{'key':<12}{'source':<26}{'class':<10}{'origin':<9}name")
+        order = {c: i for i, c in enumerate(CATEGORY_CHOICES)}
+        entries = sorted(entries, key=lambda e: (order.get(e.category or "other", len(order)), e.key.lower()))
+        current = None
         for e in entries:
-            print(f"{e.key:<12}{e.source_ref:<26}{e.asset_class:<10}{e.origin:<9}{e.name}")
+            if e.category != current:
+                current = e.category
+                print(f"\n{e.category_label}")
+                print(f"  {'key':<12}{'type':<13}{'source':<30}{'origin':<10}name")
+            print(f"  {e.key:<12}{e.instrument_type:<13}{e.source_ref[:29]:<30}{e.origin:<10}{e.name}")
         print(f"\nregistry file: {reg.path}")
         return 0
     if args.assets_cmd == "show":
@@ -328,8 +337,9 @@ def cmd_assets(args) -> int:
         dayfirst = True if args.day_first else (False if args.month_first else None)
         spec, parsed = ws.add_manual_asset(
             args.key, path, name=args.name, filename=path.name, kind=args.values, currency=args.currency,
-            asset_class=args.asset_class, date_column=args.date_column, value_column=args.value_column,
-            dayfirst=dayfirst, sheet=args.sheet, aliases=args.alias or [], overwrite=args.overwrite,
+            asset_class=args.asset_class, category=args.category, date_column=args.date_column,
+            value_column=args.value_column, dayfirst=dayfirst, sheet=args.sheet, aliases=args.alias or [],
+            overwrite=args.overwrite,
         )
         print(f"added {spec.key} ({spec.name}) from {path.name}")
         print(parsed.summary_text())
@@ -364,7 +374,8 @@ def cmd_assets(args) -> int:
     if args.assets_cmd == "add-manual":
         spec = AssetSpec(
             key=args.key, name=args.name or args.symbol, provider=args.provider, symbol=args.symbol,
-            asset_class=args.asset_class, currency=args.currency, aliases=args.alias or [], origin="user",
+            asset_class=args.asset_class, category=args.category, currency=args.currency,
+            aliases=args.alias or [], origin="user",
         )
         if not args.no_check:
             series = ws.cache.get(ws.source(spec.provider), spec.symbol)
@@ -552,6 +563,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--currency", help="ISO code such as USD or EUR; converted to the base currency in runs")
     a.add_argument("--class", dest="asset_class", default="other",
                    choices=["equity", "etf", "index", "fund", "bond", "commodity", "fx", "crypto", "real_estate", "other"])
+    a.add_argument("--category", choices=list(CATEGORY_CHOICES), help="what it is exposed to (default: from --class)")
     a.add_argument("--date-column", help="name of the date column (detected when omitted)")
     a.add_argument("--value-column", help="name of the value column (detected when omitted)")
     order = a.add_mutually_exclusive_group()
@@ -581,6 +593,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--currency")
     a.add_argument("--class", dest="asset_class", default="other",
                    choices=["equity", "etf", "index", "fund", "bond", "commodity", "fx", "crypto", "real_estate", "other"])
+    a.add_argument("--category", choices=list(CATEGORY_CHOICES), help="what it is exposed to (default: from --class)")
     a.add_argument("--alias", action="append")
     a.add_argument("--overwrite", action="store_true")
     a.add_argument("--no-check", action="store_true", help="do not fetch prices to check the symbol")

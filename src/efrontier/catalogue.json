@@ -7,6 +7,7 @@
       "provider": "yahoo",
       "symbol": "AAPL",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "Apple",
@@ -31,6 +32,7 @@
       "provider": "yahoo",
       "symbol": "AMZN",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "Amazon",
@@ -54,6 +56,7 @@
       "provider": "binance",
       "symbol": "ARBUSDT",
       "asset_class": "crypto",
+      "category": "crypto",
       "currency": "USDT",
       "aliases": [
         "Arbitrum",
@@ -77,6 +80,7 @@
       "provider": "yahoo",
       "symbol": "BIL",
       "asset_class": "etf",
+      "category": "bonds",
       "currency": "USD",
       "aliases": [
         "T-bills",
@@ -102,6 +106,7 @@
       "provider": "fred",
       "symbol": "DCOILBRENTEU",
       "asset_class": "commodity",
+      "category": "commodities",
       "currency": "USD",
       "aliases": [
         "Brent crude",
@@ -127,6 +132,7 @@
       "provider": "fred",
       "symbol": "CSUSHPINSA",
       "asset_class": "real_estate",
+      "category": "real_estate",
       "currency": "USD",
       "aliases": [
         "Case-Shiller",
@@ -153,6 +159,7 @@
       "provider": "yahoo",
       "symbol": "EDV",
       "asset_class": "etf",
+      "category": "bonds",
       "currency": "USD",
       "aliases": [
         "zero-coupon treasuries",
@@ -178,6 +185,7 @@
       "provider": "yahoo",
       "symbol": "GE",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "General Electric",
@@ -201,6 +209,7 @@
       "provider": "synthetic",
       "symbol": "compound:12%:2000-08-30:yahoo:GC=F",
       "asset_class": "fund",
+      "category": "commodities",
       "currency": "USD",
       "aliases": [
         "gold fund 12%",
@@ -225,6 +234,7 @@
       "provider": "synthetic",
       "symbol": "compound:9%:2000-08-30:yahoo:GC=F",
       "asset_class": "fund",
+      "category": "commodities",
       "currency": "USD",
       "aliases": [
         "gold fund 9%",
@@ -249,6 +259,7 @@
       "provider": "yahoo",
       "symbol": "GOOGL",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "Google",
@@ -272,6 +283,7 @@
       "provider": "yahoo",
       "symbol": "IBM",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "International Business Machines",
@@ -294,6 +306,7 @@
       "provider": "yahoo",
       "symbol": "INTC",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "Intel",
@@ -317,6 +330,7 @@
       "provider": "yahoo",
       "symbol": "IYR",
       "asset_class": "etf",
+      "category": "real_estate",
       "currency": "USD",
       "aliases": [
         "US real estate",
@@ -335,11 +349,38 @@
       }
     },
     {
+      "key": "JAAA",
+      "name": "Janus Henderson AAA CLO ETF",
+      "provider": "yahoo",
+      "symbol": "JAAA",
+      "asset_class": "etf",
+      "category": "bonds",
+      "currency": "USD",
+      "aliases": [
+        "AAA CLO",
+        "AAA CLOs",
+        "CLO ETF"
+      ],
+      "notes": "Floating-rate AAA tranches of collateralised loan obligations: a real US dollar income fund close to USD6, yielding about 1 point above T-bills in late 2026, with little rate risk and some credit and liquidity risk. Yahoo's prices include its monthly distributions.",
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 1547,
+          "first_date": "2020-10-19",
+          "last_date": "2026-12-15",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
+        }
+      }
+    },
+    {
       "key": "JNJ",
       "name": "Johnson & Johnson",
       "provider": "yahoo",
       "symbol": "JNJ",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "Johnson and Johnson",
@@ -364,6 +405,7 @@
       "provider": "yahoo",
       "symbol": "KE=F",
       "asset_class": "commodity",
+      "category": "commodities",
       "currency": "USX",
       "aliases": [
         "HRW Wheat",
@@ -388,6 +430,7 @@
       "provider": "yahoo",
       "symbol": "LLY",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "Eli Lilly and Company",
@@ -412,6 +455,7 @@
       "provider": "yahoo",
       "symbol": "META",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "Meta",
@@ -437,6 +481,7 @@
       "provider": "yahoo",
       "symbol": "MSFT",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "Microsoft Corporation",
@@ -460,6 +505,7 @@
       "provider": "yahoo",
       "symbol": "NVDA",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "Nvidia",
@@ -484,6 +530,7 @@
       "provider": "yahoo",
       "symbol": "CL=F",
       "asset_class": "commodity",
+      "category": "commodities",
       "currency": "USD",
       "added_at": "2026-12-09",
       "meta": {
@@ -502,6 +549,7 @@
       "provider": "yahoo",
       "symbol": "PYPL",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "PayPal",
@@ -525,6 +573,7 @@
       "provider": "yahoo",
       "symbol": "QCOM",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "Qualcomm",
@@ -548,6 +597,7 @@
       "provider": "yahoo",
       "symbol": "RWO",
       "asset_class": "etf",
+      "category": "real_estate",
       "currency": "USD",
       "aliases": [
         "global REITs",
@@ -571,6 +621,7 @@
       "provider": "yahoo",
       "symbol": "SHY",
       "asset_class": "etf",
+      "category": "bonds",
       "currency": "USD",
       "aliases": [
         "1-3y treasuries",
@@ -594,6 +645,7 @@
       "provider": "yahoo",
       "symbol": "T",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "AT&T",
@@ -617,6 +669,7 @@
       "provider": "yahoo",
       "symbol": "TSLA",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "Tesla",
@@ -641,6 +694,7 @@
       "provider": "synthetic",
       "symbol": "compound:6%:2000-08-30",
       "asset_class": "other",
+      "category": "bonds",
       "currency": "USD",
       "aliases": [
         "USD 6%",
@@ -661,11 +715,39 @@
       }
     },
     {
+      "key": "USD6MTM",
+      "name": "US dollar 6% notes, marked to market (2-year, synthetic)",
+      "provider": "synthetic",
+      "symbol": "note:6%:2y:2000-08-30",
+      "asset_class": "fund",
+      "category": "bonds",
+      "currency": "USD",
+      "aliases": [
+        "USD6 marked to market",
+        "realistic USD6",
+        "USD6 realistic",
+        "6% note"
+      ],
+      "notes": "USD6 held as 2-year notes paying 6% a year, rolled at each maturity and valued daily at 6% plus the change in the 2-year Treasury yield (FRED DGS2) since purchase. Back on the 6% path at every maturity; no default risk.",
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 6859,
+          "first_date": "2000-08-30",
+          "last_date": "2026-12-14",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
+        }
+      }
+    },
+    {
       "key": "VNQI",
       "name": "Vanguard Global ex-U.S. Real Estate ETF",
       "provider": "yahoo",
       "symbol": "VNQI",
       "asset_class": "etf",
+      "category": "real_estate",
       "currency": "USD",
       "aliases": [
         "international REITs",
@@ -689,6 +771,7 @@
       "provider": "yahoo",
       "symbol": "SI=F",
       "asset_class": "commodity",
+      "category": "commodities",
       "currency": "USD",
       "aliases": [
         "silver",
@@ -716,6 +799,7 @@
       "provider": "yahoo",
       "symbol": "GC=F",
       "asset_class": "commodity",
+      "category": "commodities",
       "currency": "USD",
       "aliases": [
         "gold bar",
@@ -744,6 +828,7 @@
       "provider": "yahoo",
       "symbol": "XOM",
       "asset_class": "equity",
+      "category": "equities",
       "currency": "USD",
       "aliases": [
         "Exxon",
@@ -768,6 +853,7 @@
       "provider": "yahoo",
       "symbol": "ZW=F",
       "asset_class": "commodity",
+      "category": "commodities",
       "currency": "USX",
       "aliases": [
         "soft red winter wheat",

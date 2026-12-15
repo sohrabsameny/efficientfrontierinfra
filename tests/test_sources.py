@@ -406,3 +406,169 @@ def test_monthly_series_may_be_older_than_daily_ones():
     daily = AssetSpec(key="SPY", name="SPY", provider="yahoo", symbol="SPY", currency="USD")
     with pytest.raises(InputError, match="stale"):
         cat.check_prices(daily, FakeYahoo(), None, today=date(2027, 2, 1))  # 63 days after the last daily price
+
+
+# --------------------------------------------------------------------------- synthetic notes
+
+
+def test_note_symbols():
+    from efrontier.data.synthetic import SYMBOLS, Note
+
+    n = parse_symbol("NOTE:6%:2y:2000-08-30")
+    assert n == Note(0.06, 2, date(2000, 8, 30)) and n.symbol == "DGS2" and n.underlying == "fred:DGS2"
+    assert parse_symbol("note:4.5%:10y:2001-01-02").symbol == "DGS10"
+    for bad, why in [("note:6%:4y:2000-08-30", "1y, 2y, 3y, 5y, 7y, 10y"), ("note:-1%:2y:2000-08-30", "zero or more"),
+                     ("note:6%:2y:2099-01-01", "in the future"), ("note:6:2y:2000-08-30", "not a synthetic symbol")]:
+        with pytest.raises(InputError, match=why):
+            parse_symbol(bad)
+    assert SYMBOLS.match("note:6%:2y:2000-08-30") and SYMBOLS.match("compound:6%:2000-08-30:yahoo:GC=F")
+    assert not SYMBOLS.match("note:6%:2y")
+
+
+def _yields(level=5.0, start="2000-08-01", end="2006-12-29") -> pd.Series:
+    index = pd.bdate_range(start, end)
+    return pd.Series(level, index=index)
+
+
+def test_note_without_rate_moves_is_the_compound_path():
+    n = parse_symbol("note:6%:2y:2000-08-30")
+    v = n.values(_yields(), date(2006, 12, 29))
+    years = (v.index - pd.Timestamp("2000-08-30")).days.to_numpy(float) / 365.25
+    assert np.max(np.abs(v.to_numpy() / 1.06 ** years - 1)) < 2e-4  # day counts differ by at most a day
+    assert v.loc["2002-08-30"] == pytest.approx(1.06 ** 2, abs=1e-12)
+    assert v.loc["2006-08-30"] == pytest.approx(1.06 ** 6, abs=1e-12)
+    assert v.index[0] == pd.Timestamp("2000-08-30") and v.iloc[0] == pytest.approx(1.0)
+
+
+def test_note_loses_when_yields_rise_and_recovers_at_maturity():
+    n = parse_symbol("note:6%:2y:2000-08-30")
+    y = _yields()
+    y[y.index >= "2001-08-30"] += 1.0  # one point up, halfway through the first note
+    v = n.values(y, date(2006, 12, 29))
+    flat = n.values(_yields(), date(2006, 12, 29))
+    gap = v / flat - 1
+    tau = (pd.Timestamp("2002-08-30") - pd.Timestamp("2001-08-30")).days / 365.25
+    assert gap.loc["2001-08-29"] == pytest.approx(0.0, abs=1e-12)
+    assert gap.loc["2001-08-30"] == pytest.approx((1.06 / 1.07) ** tau - 1, rel=1e-3)  # about -0.94%
+    assert gap.loc["2002-08-30"] == pytest.approx(0.0, abs=1e-12)  # back on the path at maturity
+    assert gap.loc["2004-01-02"] == pytest.approx(0.0, abs=1e-12)  # the next note was bought at the new yield
+    with pytest.raises(DataUnavailableError, match="starts on 2000-08-01, after the base date 1999-01-04"):
+        parse_symbol("note:6%:2y:1999-01-04").values(y, date(2006, 12, 29))
+
+
+def test_note_through_the_synthetic_source(tmp_path):
+    from efrontier.data.cache import PriceCache
+
+    class Fred(FakeFred):
+        def __init__(self):
+            self.calls = []
+
+        def fetch(self, symbol, start=None, end=None):
+            assert symbol == "DGS2"
+            self.calls.append(symbol)
+            return PriceSeries(_yields(4.0, "2000-01-03", "2026-12-11"), None,
+                               {"provider": "fred", "series_id": symbol}).window(start, end)
+
+    fred = Fred()
+    src = SyntheticSource({"fred": fred}, PriceCache(tmp_path / "cache"))
+    s = src.fetch("note:6%:2y:2000-08-30", date(2021, 1, 1), date(2025, 12, 31))
+    assert s.currency == "USD" and s.meta["underlying"] == "fred:DGS2" and s.meta["maturity_years"] == 2
+    assert s.prices.index[0] >= pd.Timestamp("2021-01-01") and s.prices.index[-1] <= pd.Timestamp("2025-12-31")
+    weekly = s.prices.resample("W-FRI").last().pct_change().dropna()
+    assert weekly.std() < 1e-3  # flat yields: almost the 6% path
+    src.fetch("note:6%:2y:2000-08-30", date(2022, 1, 1), date(2023, 1, 1))
+    assert fred.calls == ["DGS2"]  # the yields came from the cache the second time
+
+
+# --------------------------------------------------------------------------- categories
+
+
+def test_categories_and_types():
+    from efrontier.assets import BUILTIN, CATEGORIES, AssetSpec
+    from efrontier.cli import CATEGORY_CHOICES
+
+    assert CATEGORY_CHOICES == CATEGORIES
+    spec = AssetSpec(key="X", name="X", provider="yahoo", symbol="X", asset_class="etf")
+    assert spec.category == "other" and spec.category_label == "Other" and spec.instrument_type == "ETF"
+    assert AssetSpec(key="X", name="X", provider="yahoo", symbol="X", asset_class="etf",
+                     category="bonds").category_label == "Bonds and cash"
+    assert AssetSpec(key="X", name="X", provider="yahoo", symbol="X", asset_class="equity").category == "equities"
+    cases = [("yahoo", "GC=F", "commodity", "Futures"), ("yahoo", "^GSPC", "index", "Index"),
+             ("fred", "DCOILBRENTEU", "commodity", "FRED series"), ("synthetic", "compound:6%:2000-08-30", "other",
+             "Synthetic"), ("manual", "MINE", "fund", "Your data"), ("coingecko", "bitcoin", "crypto", "Crypto"),
+             ("yahoo", "AAPL", "equity", "Stock")]
+    for provider, symbol, cls, kind in cases:
+        assert AssetSpec(key="X", name="X", provider=provider, symbol=symbol, asset_class=cls).instrument_type == kind
+    with pytest.raises(ValueError):
+        AssetSpec(key="X", name="X", provider="yahoo", symbol="X", category="stocks")
+    named = {b.key: b.category for b in BUILTIN}
+    assert named == {"SPY": "equities", "QQQ": "equities", "IWM": "equities", "EFA": "equities", "EEM": "equities",
+                     "AGG": "bonds", "IEF": "bonds", "TLT": "bonds", "GLD": "commodities", "VNQ": "real_estate",
+                     "DBC": "commodities", "BTC": "crypto", "ETH": "crypto", "SOL": "crypto"}
+
+
+def test_catalogue_suggestions_take_a_category():
+    fields = {"key": "MYBND", "provider": "yahoo", "symbol": "MYBND", "name": "My bond ETF", "asset_class": "etf",
+              "currency": "USD"}
+    spec, problems = cat.validate_suggestion({**fields, "category": "Bonds and cash"}, shared=[])
+    assert not problems and spec.category == "bonds"
+    spec, problems = cat.validate_suggestion(fields, shared=[])
+    assert not problems and spec.category == "other"  # an ETF without a category
+    _, problems = cat.validate_suggestion({**fields, "category": "stocks"}, shared=[])
+    assert any("the category must be one of" in p for p in problems)
+    assert "category=bonds" in cat.suggestion_url(spec.model_copy(update={"category": "bonds"}))
+
+
+def test_catalogue_v08_entries():
+    from pathlib import Path
+
+    import efrontier
+    from efrontier.assets import load_catalogue
+
+    entries = {e.key: e for e in load_catalogue(Path(efrontier.__file__).with_name("catalogue.json"))}
+    note, clo = entries["USD6MTM"], entries["JAAA"]
+    assert note.symbol == "note:6%:2y:2000-08-30" and note.category == "bonds" and note.instrument_type == "Synthetic"
+    assert clo.source_ref == "yahoo:JAAA" and clo.category == "bonds" and clo.instrument_type == "ETF"
+    assert entries["USD6"].category == "bonds" and entries["GOLD12"].category == "commodities"
+
+
+def test_cli_lists_assets_by_category(tmp_path, monkeypatch, capsys):
+    import efrontier.pipeline as pipeline
+    from efrontier.cli import main
+
+    monkeypatch.setattr(pipeline, "default_sources", lambda base_dir=None: {"yahoo": FakeYahoo()})
+    monkeypatch.chdir(tmp_path)
+    assert main(["--home", "h", "assets", "add-manual", "MYBND", "--provider", "yahoo", "--symbol", "AGG",
+                 "--class", "etf", "--category", "bonds", "--no-check"]) == 0
+    capsys.readouterr()
+    assert main(["--home", "h", "assets", "list"]) == 0
+    out = capsys.readouterr().out
+    sections = [line for line in out.splitlines() if line and not line.startswith(" ") and not line.startswith("registry")]
+    assert sections[:5] == ["Equities", "Bonds and cash", "Real estate", "Commodities", "Crypto"]
+    bonds = out.split("Bonds and cash")[1].split("Real estate")[0]
+    assert "MYBND" in bonds and "AGG" in bonds and "ETF" in bonds and "SPY" not in bonds
+    with pytest.raises(SystemExit):
+        main(["--home", "h", "assets", "add-manual", "X", "--provider", "yahoo", "--symbol", "X",
+              "--category", "stocks", "--no-check"])
+
+
+def test_category_reaches_the_api_and_the_report(workspace):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from efrontier.pipeline import run
+    from efrontier.service import create_app
+
+    client = TestClient(create_app(workspace))
+    csv = "date,close\n" + "\n".join(f"{d.date()},{100 + i}" for i, d in
+                                       enumerate(pd.date_range("2021-01-31", periods=36, freq="ME")))
+    r = client.post("/assets/manual", json={"key": "MYRE", "csv": csv, "asset_class": "fund",
+                                            "category": "real_estate"})
+    assert r.status_code == 201, r.text
+    assert r.json()["asset"]["category"] == "real_estate"
+    assert client.post("/assets/manual", json={"key": "BAD", "csv": csv, "category": "stocks"}).status_code == 422
+    res = run(parse_config({"assets": ["SPY", "AGG", "GLD"], "period": {"start": "2021-01-01", "end": "2025-12-31"}}),
+              workspace=workspace, write_outputs=False)
+    assets = {a["key"]: a for a in res.report()["assets"]}
+    assert assets["AGG"]["category"] == "bonds" and assets["AGG"]["type"] == "ETF"
+    assert assets["GLD"]["category"] == "commodities"

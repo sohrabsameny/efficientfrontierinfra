@@ -13,11 +13,18 @@ Asset references accepted in configs and on the command line:
 * ``"yahoo:AAPL"``, ``"coingecko:bitcoin"``, ``"binance:ETHUSDT"``, ``"fred:DCOILBRENTEU"``,
   ``"csv:data/fund.csv#Close"``: an explicit provider and symbol, no lookup needed;
 * ``"synthetic:compound:12%:2000-08-30:yahoo:GC=F"``: a fixed yearly growth on its own or on top
-  of another asset's price (see ``efrontier.data.synthetic``);
+  of another asset's price, or ``"synthetic:note:6%:2y:2000-08-30"``: the same growth as a note
+  valued against Treasury yields (see ``efrontier.data.synthetic``);
 * a key of your own data (provider ``manual``), imported with ``efrontier assets import`` or the
   web app: refer to it by its key like any other asset;
-* a mapping with ``provider`` and ``symbol`` (plus optional key, name, currency, asset_class);
+* a mapping with ``provider`` and ``symbol`` (plus optional key, name, currency, asset_class,
+  category);
 * a mapping with ``query`` (free text for the resolver) and an optional ``key``.
+
+Every asset has a **category**, what it is exposed to (equities, bonds and cash, real estate,
+commodities, crypto, currencies, other), used to group assets in lists and in the asset picker.
+An asset without one takes it from its asset class; ETFs and funds name theirs. Its **type** (stock,
+ETF, futures, FRED series, synthetic, your data...) follows from the provider, symbol and class.
 """
 
 from __future__ import annotations
@@ -32,7 +39,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .data import PROVIDERS
 from .data.cache import _atomic_write
@@ -44,6 +51,30 @@ KEY_PATTERN = r"^[A-Za-z0-9^][A-Za-z0-9._\-=^+]{0,39}$"
 Provider = Literal["yahoo", "coingecko", "binance", "fred", "synthetic", "csv", "manual"]
 AssetClass = Literal["equity", "etf", "index", "fund", "bond", "commodity", "fx", "crypto", "real_estate", "other"]
 
+#: What an asset is exposed to, in the order lists and the asset picker show them.
+CATEGORIES = ("equities", "bonds", "real_estate", "commodities", "crypto", "currencies", "other")
+Category = Literal["equities", "bonds", "real_estate", "commodities", "crypto", "currencies", "other"]
+CATEGORY_LABELS = {
+    "equities": "Equities",
+    "bonds": "Bonds and cash",
+    "real_estate": "Real estate",
+    "commodities": "Commodities",
+    "crypto": "Crypto",
+    "currencies": "Currencies",
+    "other": "Other",
+}
+#: The category an asset class implies; ETFs, funds and indices can hold anything, so they name theirs.
+CLASS_CATEGORY = {"equity": "equities", "bond": "bonds", "commodity": "commodities", "crypto": "crypto",
+                  "fx": "currencies", "real_estate": "real_estate"}
+TYPE_LABELS = {"equity": "Stock", "etf": "ETF", "fund": "Fund", "index": "Index", "bond": "Bond",
+               "commodity": "Commodity", "fx": "Currency pair", "crypto": "Crypto", "real_estate": "Real estate",
+               "other": "Other"}
+
+
+def category_for(asset_class: str) -> str:
+    """The category an asset class implies (``other`` for ETFs, funds and indices)."""
+    return CLASS_CATEGORY.get(asset_class, "other")
+
 
 class AssetSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -53,6 +84,8 @@ class AssetSpec(BaseModel):
     provider: Provider
     symbol: str = Field(min_length=1, description="Provider symbol: ticker, coin id, pair or CSV path")
     asset_class: AssetClass = "other"
+    category: Category | None = Field(default=None, description="What the asset is exposed to; left out, the "
+                                      "asset class decides (an ETF or fund without one is 'other')")
     currency: str | None = Field(default=None, description="Quote currency; None means take it from the provider")
     aliases: list[str] = Field(default_factory=list)
     notes: str | None = None
@@ -61,9 +94,36 @@ class AssetSpec(BaseModel):
     meta: dict | None = Field(default=None, description="Details of how the asset was added, such as an import summary")
     added_at: str | None = None
 
+    @model_validator(mode="after")
+    def _fill_category(self) -> "AssetSpec":
+        if self.category is None:
+            self.category = category_for(self.asset_class)  # type: ignore[assignment]
+        return self
+
     @property
     def source_ref(self) -> str:
         return f"{self.provider}:{self.symbol}"
+
+    @property
+    def category_label(self) -> str:
+        return CATEGORY_LABELS.get(self.category or "other", "Other")
+
+    @property
+    def instrument_type(self) -> str:
+        """What kind of instrument this is: Stock, ETF, Futures, FRED series, Synthetic, Your data..."""
+        if self.provider == "synthetic":
+            return "Synthetic"
+        if self.provider in ("csv", "manual"):
+            return "Your data"
+        if self.provider == "fred":
+            return "FRED series"
+        if self.asset_class == "crypto" or self.provider in ("coingecko", "binance"):
+            return "Crypto"
+        if self.provider == "yahoo" and self.symbol.upper().endswith("=F"):
+            return "Futures"
+        if self.provider == "yahoo" and self.symbol.startswith("^"):
+            return "Index"
+        return TYPE_LABELS.get(self.asset_class, "Other")
 
     @property
     def shared(self) -> bool:
@@ -71,28 +131,29 @@ class AssetSpec(BaseModel):
         return self.origin in ("builtin", "catalogue")
 
 
-def _builtin(key: str, name: str, symbol: str, cls: str, aliases: list[str], notes: str | None = None) -> AssetSpec:
+def _builtin(key: str, name: str, symbol: str, cls: str, category: str, aliases: list[str],
+             notes: str | None = None) -> AssetSpec:
     return AssetSpec(
-        key=key, name=name, provider="yahoo", symbol=symbol, asset_class=cls, currency="USD",  # type: ignore[arg-type]
-        aliases=aliases, notes=notes, origin="builtin",
+        key=key, name=name, provider="yahoo", symbol=symbol, asset_class=cls, category=category,  # type: ignore[arg-type]
+        currency="USD", aliases=aliases, notes=notes, origin="builtin",
     )
 
 
 BUILTIN: tuple[AssetSpec, ...] = (
-    _builtin("SPY", "SPDR S&P 500 ETF Trust", "SPY", "etf", ["S&P 500", "SP500", "US large caps"]),
-    _builtin("QQQ", "Invesco QQQ Trust (Nasdaq-100)", "QQQ", "etf", ["Nasdaq 100", "NDX"]),
-    _builtin("IWM", "iShares Russell 2000 ETF", "IWM", "etf", ["Russell 2000", "US small caps"]),
-    _builtin("EFA", "iShares MSCI EAFE ETF", "EFA", "etf", ["developed markets ex-US", "EAFE"]),
-    _builtin("EEM", "iShares MSCI Emerging Markets ETF", "EEM", "etf", ["emerging markets"]),
-    _builtin("AGG", "iShares Core US Aggregate Bond ETF", "AGG", "etf", ["US aggregate bonds", "US bonds"]),
-    _builtin("IEF", "iShares 7-10 Year Treasury Bond ETF", "IEF", "etf", ["7-10y treasuries"]),
-    _builtin("TLT", "iShares 20+ Year Treasury Bond ETF", "TLT", "etf", ["long treasuries", "20y treasuries"]),
-    _builtin("GLD", "SPDR Gold Shares", "GLD", "etf", ["gold"], "ETF proxy for the gold price"),
-    _builtin("VNQ", "Vanguard Real Estate ETF", "VNQ", "etf", ["US REITs", "real estate"]),
-    _builtin("DBC", "Invesco DB Commodity Index Tracking Fund", "DBC", "etf", ["commodities"]),
-    _builtin("BTC", "Bitcoin (USD)", "BTC-USD", "crypto", ["bitcoin", "BTC-USD"]),
-    _builtin("ETH", "Ethereum (USD)", "ETH-USD", "crypto", ["ethereum", "ETH-USD"]),
-    _builtin("SOL", "Solana (USD)", "SOL-USD", "crypto", ["solana", "SOL-USD"]),
+    _builtin("SPY", "SPDR S&P 500 ETF Trust", "SPY", "etf", "equities", ["S&P 500", "SP500", "US large caps"]),
+    _builtin("QQQ", "Invesco QQQ Trust (Nasdaq-100)", "QQQ", "etf", "equities", ["Nasdaq 100", "NDX"]),
+    _builtin("IWM", "iShares Russell 2000 ETF", "IWM", "etf", "equities", ["Russell 2000", "US small caps"]),
+    _builtin("EFA", "iShares MSCI EAFE ETF", "EFA", "etf", "equities", ["developed markets ex-US", "EAFE"]),
+    _builtin("EEM", "iShares MSCI Emerging Markets ETF", "EEM", "etf", "equities", ["emerging markets"]),
+    _builtin("AGG", "iShares Core US Aggregate Bond ETF", "AGG", "etf", "bonds", ["US aggregate bonds", "US bonds"]),
+    _builtin("IEF", "iShares 7-10 Year Treasury Bond ETF", "IEF", "etf", "bonds", ["7-10y treasuries"]),
+    _builtin("TLT", "iShares 20+ Year Treasury Bond ETF", "TLT", "etf", "bonds", ["long treasuries", "20y treasuries"]),
+    _builtin("GLD", "SPDR Gold Shares", "GLD", "etf", "commodities", ["gold"], "ETF proxy for the gold price"),
+    _builtin("VNQ", "Vanguard Real Estate ETF", "VNQ", "etf", "real_estate", ["US REITs", "real estate"]),
+    _builtin("DBC", "Invesco DB Commodity Index Tracking Fund", "DBC", "etf", "commodities", ["commodities"]),
+    _builtin("BTC", "Bitcoin (USD)", "BTC-USD", "crypto", "crypto", ["bitcoin", "BTC-USD"]),
+    _builtin("ETH", "Ethereum (USD)", "ETH-USD", "crypto", "crypto", ["ethereum", "ETH-USD"]),
+    _builtin("SOL", "Solana (USD)", "SOL-USD", "crypto", "crypto", ["solana", "SOL-USD"]),
 )
 
 

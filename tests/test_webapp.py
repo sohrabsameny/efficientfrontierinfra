@@ -93,6 +93,11 @@ c._dro_tab(direct, chart_data(direct), False)
                                                              "Frontier chart", "History chart", "Deflated Sharpe chart",
                                                              "Wasserstein DRO chart", "Robust frontier chart"}
     assert any(m.label == "Max DSR" for m in at.metric)
+    assets_table = next(d.value for d in at.dataframe if {"category", "expected_return"} <= set(d.value.columns))
+    assert list(assets_table.columns[:5]) == ["asset", "name", "category", "type", "source"]
+    assert dict(zip(assets_table["asset"], assets_table["category"])) == {
+        "SPY": "Equities", "AGG": "Bonds and cash", "GLD": "Commodities"}
+    assert set(assets_table["type"]) == {"ETF"}
     assert any(m.label == "Worst-case CVaR 95%" for m in at.metric) and any(m.label == "Radius" for m in at.metric)
     assert any("No deflated Sharpe ratio" in i.value and "price history" in i.value for i in at.info)
     assert any("No Wasserstein DRO" in i.value and "price history" in i.value for i in at.info)
@@ -134,12 +139,19 @@ def test_add_own_data_and_use_it(app):
     assert "48 monthly values" in at.text[0].value
     at.text_input(key="own_key_0").input("EUFUND").run()
     at.text_input(key="own_ccy_0").input("EUR").run()
+    assert at.selectbox(key="own_cat_0").value is None  # follows the asset class unless chosen
+    at.selectbox(key="own_class_0").set_value("fund").run()
+    at.selectbox(key="own_cat_0").set_value("real_estate").run()
     _button(at, "Add to your assets").click().run()
     _ok(at)
     assert "Added EUFUND" in at.success[0].value
     assert at.text_area(key="own_paste_1").value == ""  # the form starts empty again
+    assert at.selectbox(key="mkt_cat_0").options[0] == "From the asset class"
     at.switch_page(state.page_path("frontier")).run()
     assert at.multiselect(key="assets").value[-1] == "EUFUND"
+    overview = next(d.value for d in at.dataframe if {"category", "yours"} <= set(d.value.columns))
+    mine = overview[overview["asset"] == "EUFUND"].iloc[0]
+    assert mine["category"] == "Real estate" and mine["type"] == "Your data" and bool(mine["yours"])
     at.selectbox(key="set_freq").set_value("auto").run()
     at.date_input(key="set_start").set_value(pd.Timestamp("2021-01-01").date()).run()
     at.date_input(key="set_end").set_value(pd.Timestamp("2024-12-31").date()).run()
@@ -313,3 +325,26 @@ def test_data_source_secrets_reach_the_environment(monkeypatch, tmp_path):
     assert not any("No FRED API key is set" in c.value for c in at.caption)
     shown = " ".join(str(getattr(e, "value", "")) for e in [*at.markdown, *at.caption, *at.text])
     assert key not in shown
+
+
+
+def test_asset_picker_by_category(app):
+    at = app
+    pills = at.get("button_group")
+    categories = next(p for p in pills if p.label == "Categories") if pills else None
+    assert categories is not None
+    assert [o.content if hasattr(o, "content") else o for o in categories.options][:5] == [
+        "Equities", "Bonds and cash", "Real estate", "Commodities", "Crypto"]
+    picker = at.multiselect(key="assets")
+    keys = [o.split(" · ")[0] for o in picker.options]
+    assert keys[:5] == ["EEM", "EFA", "IWM", "QQQ", "SPY"] and keys[5:8] == ["AGG", "IEF", "TLT"]  # equities, then bonds
+    overview = next(d.value for d in at.dataframe if "category" in d.value.columns and "type" in d.value.columns)
+    assert list(overview["category"]).index("Bonds and cash") > list(overview["category"]).index("Equities")
+    categories.set_value(["bonds"]).run()
+    _ok(at)
+    keys = [o.split(" · ")[0] for o in at.multiselect(key="assets").options]
+    assert {"AGG", "IEF", "TLT"} <= set(keys) and "QQQ" not in keys
+    assert {"SPY", "GLD", "BTC"} <= set(keys)  # already chosen, so still listed
+    assert at.multiselect(key="assets").value == ["SPY", "AGG", "GLD", "BTC"]
+    overview = next(d.value for d in at.dataframe if "category" in d.value.columns and "type" in d.value.columns)
+    assert set(overview["category"]) == {"Bonds and cash"}

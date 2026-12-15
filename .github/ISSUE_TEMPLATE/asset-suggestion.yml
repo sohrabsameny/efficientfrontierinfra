@@ -45,6 +45,14 @@ body:
     validations:
       required: true
   - type: input
+    id: category
+    attributes:
+      label: Category
+      description: >-
+        Optional: what the asset is exposed to, one of equities, bonds, real_estate, commodities, crypto,
+        currencies or other. Give it for an ETF or a fund (a bond ETF is bonds); left empty, the asset
+        class decides.
+  - type: input
     id: currency
     attributes:
       label: Quote currency

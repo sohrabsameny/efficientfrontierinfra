@@ -29,11 +29,12 @@ from urllib.parse import urlencode
 
 from pydantic import ValidationError
 
-from .assets import ASSET_CLASSES, BUILTIN, CATALOGUE_FILE, KEY_PATTERN, AssetSpec, load_catalogue
+from .assets import (ASSET_CLASSES, BUILTIN, CATALOGUE_FILE, CATEGORIES, CATEGORY_LABELS, KEY_PATTERN, AssetSpec,
+                     load_catalogue)
 from .data import MARKET_PROVIDERS, CurrencyConverter, PriceCache, normalise_currency
 from .data.base import DataSource
 from .data.currency import MINOR_UNITS
-from .data.synthetic import SYMBOL as SYNTHETIC_SYMBOL
+from .data.synthetic import SYMBOLS as SYNTHETIC_SYMBOL
 from .data.synthetic import parse_symbol
 from .errors import EfrontierError, InputError
 from .frequency import PUBLICATION_LAG_DAYS, detect_frequency
@@ -113,6 +114,7 @@ def suggestion_url(spec: AssetSpec, evidence: Mapping[str, Any] | None = None) -
         "symbol": spec.symbol,
         "name": _clean(spec.name, _TEXT, 80),
         "asset_class": spec.asset_class,
+        "category": spec.category or "",
         "currency": spec.currency or "",
         "aliases": ", ".join(aliases),
         "notes": _clean(spec.notes, _NOTE, 300),
@@ -181,6 +183,9 @@ def validate_suggestion(fields: Mapping[str, str], shared: Sequence[AssetSpec] |
 
     key, provider, symbol = get("key"), get("provider").lower(), get("symbol")
     name, cls, currency = get("name"), get("asset_class").lower(), get("currency")
+    category_raw = get("category").lower()
+    categories = {**{c: c for c in CATEGORIES}, **{label.lower(): c for c, label in CATEGORY_LABELS.items()}}
+    category = categories.get(category_raw.replace(" ", "_"), categories.get(category_raw)) if category_raw else None
     aliases_raw, notes = get("aliases"), get("notes")
 
     if not re.match(KEY_PATTERN, key):
@@ -203,6 +208,8 @@ def validate_suggestion(fields: Mapping[str, str], shared: Sequence[AssetSpec] |
         problems.append("the name must be plain text of up to 80 characters, without links")
     if cls not in ASSET_CLASSES:
         problems.append(f"the asset class must be one of {', '.join(ASSET_CLASSES)}")
+    if category_raw and category is None:
+        problems.append(f"the category must be one of {', '.join(CATEGORIES)}, or empty to follow the asset class")
     if currency and not _CURRENCY.match(currency):
         problems.append("the quote currency must be a currency code such as USD, or empty")
     aliases = [a.strip() for a in aliases_raw.split(",") if a.strip()] if aliases_raw else []
@@ -228,6 +235,7 @@ def validate_suggestion(fields: Mapping[str, str], shared: Sequence[AssetSpec] |
         return None, problems
     try:
         spec = AssetSpec(key=key, name=name, provider=provider, symbol=symbol, asset_class=cls,  # type: ignore[arg-type]
+                         category=category,  # type: ignore[arg-type]
                          currency=(currency if currency in MINOR_UNITS else currency.upper()) if currency else None,
                          aliases=aliases, notes=notes or None, origin="catalogue")
     except ValidationError as exc:

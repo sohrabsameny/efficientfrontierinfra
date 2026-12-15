@@ -86,3 +86,27 @@ def test_live_frontier(tmp_path):
     res = run(cfg, workspace=Workspace(tmp_path / "home"), out_dir=tmp_path / "out")
     assert res.estimation.diagnostics["observations"] > 100
     assert res.frontier.tangency is not None or any("risk-free" in w for w in res.warnings)
+
+
+def test_live_usd6_family(tmp_path, monkeypatch):
+    """USD6, the marked-to-market notes (FRED DGS2) and JAAA side by side."""
+    import efrontier.assets
+
+    shipped = Path(__file__).resolve().parents[1] / "src" / "efrontier" / "catalogue.json"
+    monkeypatch.setattr(efrontier.assets, "CATALOGUE_FILE", shipped)
+    cfg = parse_config({
+        "name": "live_usd6",
+        "assets": ["USD6", "USD6MTM", "JAAA", "BIL", "SHY"],
+        "risk_free_rate": 0.04,
+        "period": {"lookback_years": 5},
+        "estimation": {"frequency": "weekly", "covariance": "ledoit_wolf"},
+        "frontier": {"points": 30},
+        "plot": {"png": False, "html": False},
+    })
+    res = run(cfg, workspace=Workspace(tmp_path / "home"), out_dir=tmp_path / "out")
+    i = res.inputs.assets.index
+    vol = dict(zip(res.inputs.assets, res.inputs.vol))
+    assert res.inputs.riskless[i("USD6")] and not res.inputs.riskless[i("USD6MTM")]
+    assert 0.003 < vol["USD6MTM"] < 0.03 and 0.001 < vol["JAAA"] < 0.05
+    categories = {a["key"]: a["category"] for a in res.report()["assets"]}
+    assert set(categories.values()) == {"bonds"}

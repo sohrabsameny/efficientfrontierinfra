@@ -20,7 +20,8 @@ from pydantic import ValidationError
 
 from . import __version__
 from .analytics import PortfolioAnalytics, analyse, asset_statistics
-from .assets import KEY_PATTERN, AssetRegistry, AssetSpec, MemoryAssetRegistry, efrontier_home, parse_reference
+from .assets import (ASSET_CLASSES, CATEGORIES, KEY_PATTERN, AssetRegistry, AssetSpec, MemoryAssetRegistry,
+                     efrontier_home, parse_reference)
 from .config import LLMConfig, RunConfig
 from .data import CurrencyConverter, DataSource, PriceCache, default_sources
 from .data.base import normalise_prices
@@ -121,6 +122,7 @@ class Workspace:
         kind: str = "prices",
         currency: str | None = None,
         asset_class: str = "other",
+        category: str | None = None,
         date_column: str | None = None,
         value_column: str | None = None,
         dayfirst: bool | None = None,
@@ -136,6 +138,10 @@ class Workspace:
         if existing is not None and not overwrite:
             kind_of = "a built-in or shared asset" if existing.shared else f"already used for {existing.source_ref}"
             raise InputError(f"'{key}' is {kind_of}; choose another key, or replace it")
+        if asset_class not in ASSET_CLASSES:
+            raise InputError(f"unknown asset class '{asset_class}'; use one of {', '.join(ASSET_CLASSES)}")
+        if category and category not in CATEGORIES:
+            raise InputError(f"unknown category '{category}'; use one of {', '.join(CATEGORIES)}")
         parsed = parse_series(
             read_table(data, filename, sheet),
             date_column=date_column, value_column=value_column, kind=kind, dayfirst=dayfirst,
@@ -149,6 +155,7 @@ class Workspace:
             provider="manual",
             symbol=key,
             asset_class=asset_class,  # type: ignore[arg-type]
+            category=category or None,  # type: ignore[arg-type]
             currency=ccy,
             aliases=[a for a in aliases if a],
             origin="user",
@@ -268,6 +275,8 @@ class ResolvedAsset:
             "provider": self.spec.provider,
             "symbol": self.spec.symbol,
             "asset_class": self.spec.asset_class,
+            "category": self.spec.category,
+            "type": self.spec.instrument_type,
             "currency": self.spec.currency,
         }
         if self.spec.resolution:

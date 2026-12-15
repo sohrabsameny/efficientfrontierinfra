@@ -16,7 +16,7 @@ from typing import Any, Mapping
 
 from pydantic import ValidationError
 
-from ..assets import ASSET_CLASSES, AssetRegistry, AssetSpec
+from ..assets import ASSET_CLASSES, CATEGORIES, AssetRegistry, AssetSpec
 from ..data.base import DataSource, PriceSeries, utc_today
 from ..data.cache import PriceCache
 from ..errors import EfrontierError, ResolutionError
@@ -104,6 +104,9 @@ TOOLS = [
                 "key": {"type": "string", "description": "Short asset key, for example TSLA or ARB."},
                 "name": {"type": "string", "description": "Full instrument name as reported by the source."},
                 "asset_class": {"type": "string", "enum": list(ASSET_CLASSES)},
+                "category": {"type": "string", "enum": list(CATEGORIES),
+                             "description": "What the asset is exposed to; for an ETF or fund, what it holds "
+                                            "(a Treasury ETF is bonds, a REIT ETF real_estate)."},
                 "provider": {"type": "string", "enum": list(AGENT_PROVIDERS)},
                 "symbol": {"type": "string"},
                 "currency": {"type": "string", "description": "Quote currency reported by the probe, for example USD, EUR or USDT."},
@@ -242,6 +245,7 @@ class AssetResolver:
             "provider": args.get("provider"),
             "symbol": str(args.get("symbol", "")).strip(),
             "asset_class": args.get("asset_class", "other"),
+            "category": args.get("category") if args.get("category") in CATEGORIES else None,
             "currency": args.get("currency") or None,
             "aliases": [str(a) for a in (args.get("aliases") or [])],
             "origin": "llm",

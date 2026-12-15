@@ -10,6 +10,7 @@ import streamlit as st
 
 from efrontier import __version__
 from efrontier import catalogue as cat
+from efrontier.assets import CATEGORIES
 from efrontier.errors import EfrontierError
 from efrontier.plotting import DARK, LIGHT
 from efrontier.webapp.components import dark_mode, share_link
@@ -25,8 +26,8 @@ if not mine:
     st.page_link(page_path("add_assets"), label="Add an asset", icon=":material/add_circle:")
 else:
     frame = pd.DataFrame([{
-        "key": e.key, "name": e.name, "source": e.source_ref, "class": e.asset_class, "currency": e.currency or "",
-        "added": str(e.added_at)[:10] if getattr(e, "added_at", None) else "",
+        "key": e.key, "name": e.name, "category": e.category_label, "type": e.instrument_type, "source": e.source_ref,
+        "currency": e.currency or "", "added": str(e.added_at)[:10] if getattr(e, "added_at", None) else "",
     } for e in mine])
     event = st.dataframe(frame, key="lib_table", on_select="rerun", selection_mode="single-row", hide_index=True,
                          alt="Assets you added")
@@ -94,10 +95,12 @@ if bundle is not None:
             st.success(f"Imported {len(keys)} assets: {', '.join(keys) or 'none'}", icon=":material/check_circle:")
 
 with st.expander("Built-in and shared assets", icon=":material/public:"):
-    shared = [e for e in ws.registry.entries() if e.shared]
+    rank = {c: i for i, c in enumerate(CATEGORIES)}
+    shared = sorted((e for e in ws.registry.entries() if e.shared),
+                    key=lambda e: (rank.get(e.category or "other", len(rank)), e.key.lower()))
     st.caption("Everyone can use these. The shared catalogue grows from visitors' suggestions that the maintainer "
                f"approves: [suggestions on GitHub]({cat.SUGGESTIONS_URL}).")
-    st.dataframe(pd.DataFrame([{"key": e.key, "name": e.name, "source": e.source_ref, "class": e.asset_class,
-                                "from": "built in" if e.origin == "builtin" else "shared catalogue",
+    st.dataframe(pd.DataFrame([{"category": e.category_label, "key": e.key, "name": e.name, "type": e.instrument_type,
+                                "source": e.source_ref, "from": "built in" if e.origin == "builtin" else "shared catalogue",
                                 "aliases": ", ".join(e.aliases)} for e in shared]),
                  hide_index=True, alt="Built-in and shared assets")

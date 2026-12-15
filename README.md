@@ -1,4 +1,4 @@
-# efrontier v0.7: efficient frontier infrastructure
+# efrontier v0.8: efficient frontier infrastructure
 
 [![tests](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml/badge.svg)](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml)
 
@@ -25,7 +25,9 @@ assets ──> registry · your own data · LLM resolver ──> price sources +
 
 Run it locally with `efrontier web`, or deploy it on Streamlit Community Cloud (below). Pages:
 
-* **Frontier**: choose assets and settings (history, frequency, estimators, risk-free rate,
+* **Frontier**: choose assets, by category if you like (equities, bonds and cash, real estate,
+  commodities, crypto; an overview table lists each asset's category and type), and settings
+  (history, frequency, estimators, risk-free rate,
   long-only or short selling, weight caps, per-asset limits, group limits, your own expected
   returns, your own portfolios, the deflated Sharpe ratio's trials and confidence, the Wasserstein
   radius and CVaR), compute, and explore eleven tabs: the frontier (click any point to see its
@@ -88,18 +90,18 @@ Each run writes a timestamped folder under `runs/` (the version is in every file
 
 | File | Content |
 | --- | --- |
-| `frontier_v0.7.html` | Interactive report with every chart and table (light and dark themes, works offline) |
-| `frontier_v0.7.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
-| `dsr_v0.7.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
-| `dro_v0.7.png`, `robust_frontier_v0.7.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
-| `weights_v0.7.png`, `risk_v0.7.png` | Weights and risk contributions along the efficient frontier |
-| `correlation_v0.7.png` | Correlation heatmap |
-| `history_v0.7.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
-| `frontier_points_v0.7.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
-| `portfolios_v0.7.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
-| `dro_path_v0.7.csv`, `robust_frontier_v0.7.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
-| `asset_inputs_v0.7.csv`, `correlation_v0.7.csv`, `growth_v0.7.csv` | Inputs and statistics per asset, correlations, growth paths |
-| `report_v0.7.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
+| `frontier_v0.8.html` | Interactive report with every chart and table (light and dark themes, works offline) |
+| `frontier_v0.8.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
+| `dsr_v0.8.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
+| `dro_v0.8.png`, `robust_frontier_v0.8.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
+| `weights_v0.8.png`, `risk_v0.8.png` | Weights and risk contributions along the efficient frontier |
+| `correlation_v0.8.png` | Correlation heatmap |
+| `history_v0.8.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
+| `frontier_points_v0.8.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
+| `portfolios_v0.8.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
+| `dro_path_v0.8.csv`, `robust_frontier_v0.8.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
+| `asset_inputs_v0.8.csv`, `correlation_v0.8.csv`, `growth_v0.8.csv` | Inputs and statistics per asset, correlations, growth paths |
+| `report_v0.8.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
 
 ## Your own data
 
@@ -126,7 +128,7 @@ An asset reference in a config or on the command line can be:
 | --- | --- | --- |
 | Registry key or alias | `SPY`, `gold`, `bitcoin`, `MYFUND` | the registry (built-in list plus your assets) |
 | Provider and symbol | `yahoo:SAP.DE`, `binance:ETHUSDT`, `coingecko:arbitrum`, `fred:DCOILBRENTEU`, `csv:data/fund.csv#Close` | no lookup |
-| Synthetic | `synthetic:compound:6%:2000-08-30`, `synthetic:compound:12%:2000-08-30:yahoo:GC=F` | computed: a fixed yearly growth, on its own or on top of another asset's price |
+| Synthetic | `synthetic:compound:6%:2000-08-30`, `synthetic:compound:12%:2000-08-30:yahoo:GC=F`, `synthetic:note:6%:2y:2000-08-30` | computed: a fixed yearly growth, on its own, on top of another asset's price, or as notes valued against Treasury yields |
 | Free text | `Emaar Properties`, `{query: "Arbitrum token", key: ARB}` | the LLM resolver, then stored |
 
 Data sources: **Yahoo Finance** (equities, ETFs, indices, funds, FX, futures, major crypto; prices
@@ -134,16 +136,27 @@ adjusted for splits and dividends), **Binance** spot pairs, **CoinGecko** (long-
 days on the free tier), **FRED**, the St. Louis Fed's database (official series such as the EIA
 Brent spot price and the Case-Shiller home price index; through the official FRED API when
 `FRED_API_KEY` holds a free key, otherwise through FRED's public download, which often does not
-answer cloud servers), **synthetic** assets (a fixed yearly growth, exact), **CSV** files and
-**your own data**. All prices are converted to `data.base_currency` (USD by default) with Yahoo FX
+answer cloud servers), **synthetic** assets (a fixed yearly growth, exact, or held as notes valued
+against Treasury yields), **CSV** files and **your own data**. All prices are converted to `data.base_currency` (USD by default) with Yahoo FX
 rates.
 
-Ready in the asset list, next to the built-in ETFs and crypto: gold and silver spot (COMEX
-front-month, since 2000), Brent spot (EIA via FRED, since 1987), real estate (VNQ, IYR, RWO,
-VNQI, and the Case-Shiller US home price index, monthly), Treasuries (BIL T-bills, SHY, IEF, TLT,
-EDV), WTI, wheat, large US stocks, and three synthetic assets: gold funds paying 12% (`GOLD12`)
-and 9% (`GOLD9`) a year in gold, and a US dollar unit compounding 6% a year (`USD6`), each starting
-on 30 August 2000 at one ounce of gold or one dollar.
+Ready in the asset list, grouped by category (the web app filters by it; `efrontier assets
+list` prints it):
+
+| Category | Assets |
+| --- | --- |
+| Equities | SPY, QQQ, IWM, EFA, EEM and large US stocks |
+| Bonds and cash | AGG, BIL (T-bills), SHY, IEF, TLT, EDV; `USD6`, a US dollar unit compounding 6% a year; `USD6MTM`, the same 6% held as 2-year notes and valued against the 2-year Treasury yield; `JAAA`, a real fund close to USD6 (AAA CLOs, since 2020) |
+| Real estate | VNQ, IYR, RWO, VNQI and the Case-Shiller US home price index (monthly) |
+| Commodities | gold and silver spot (COMEX front-month, since 2000), GLD, Brent spot (EIA via FRED, since 1987), WTI, wheat, DBC; `GOLD12` and `GOLD9`, gold funds paying 12% and 9% a year in gold |
+| Crypto | BTC, ETH, SOL, ARB |
+
+The synthetic assets start on 30 August 2000 at one ounce of gold or one dollar. `USD6` has no
+risk at all; `USD6MTM` keeps its 6% at every maturity but falls when Treasury yields rise, as a
+real 2-year note would; `JAAA` adds what a real issuer carries, credit and liquidity risk.
+Every asset has a category (what it is exposed to) and a type (stock, ETF, futures, FRED series,
+synthetic, your data). Your own assets take their category from the asset class unless you
+choose one.
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...    # or OPENROUTER_API_KEY=sk-or-...

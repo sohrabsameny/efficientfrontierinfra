@@ -7,6 +7,7 @@ import math
 import pandas as pd
 import streamlit as st
 
+from efrontier.assets import CATEGORIES, CATEGORY_LABELS
 from efrontier.errors import EfrontierError
 from efrontier.optimize.portfolios import LABELS as REFERENCE_LABELS
 from efrontier.optimize.portfolios import REFERENCE
@@ -34,25 +35,44 @@ st.title("Efficient frontier")
 st.caption("The best expected return for each level of risk, from the assets you choose. Prices come from public "
            "market data or from data you add yourself.")
 
-# ---- assets
+# ---- assets, in category order (yours first within each category)
 entries = ws.registry.entries()
-mine = [e for e in entries if not e.shared]
-shared = sorted((e for e in entries if e.shared), key=lambda e: e.key.lower())
-names = {e.key: e.name for e in entries}
-options = [e.key for e in mine] + [e.key for e in shared if e.key not in {m.key for m in mine}]
+mine_keys = {e.key for e in entries if not e.shared}
+by_key = {e.key: e for e in entries if e.shared and e.key not in mine_keys}
+by_key.update({e.key: e for e in entries if not e.shared})
+names = {k: e.name for k, e in by_key.items()}
+rank = {c: i for i, c in enumerate(CATEGORIES)}
+ordered = sorted(by_key.values(),
+                 key=lambda e: (rank.get(e.category or "other", len(rank)), e.key not in mine_keys, e.key.lower()))
+all_options = [e.key for e in ordered]
 if "assets" not in st.session_state:
-    st.session_state["assets"] = [k for k in DEFAULT_ASSETS if k in options]
-queued = [k for k in take_queued_assets() if k in options]
-current = [k for k in st.session_state["assets"] if k in options]
+    st.session_state["assets"] = [k for k in DEFAULT_ASSETS if k in all_options]
+queued = [k for k in take_queued_assets() if k in all_options]
+current = [k for k in st.session_state["assets"] if k in all_options]
 st.session_state["assets"] = list(dict.fromkeys([*current, *queued]))
+
+present = [c for c in CATEGORIES if any(e.category == c for e in ordered)]
+chosen = st.pills("Categories", present, selection_mode="multi", format_func=CATEGORY_LABELS.get,
+                  key="asset_categories",
+                  help="List only these categories below. Assets you already chose stay chosen.") or []
+options = [k for k in all_options if not chosen or by_key[k].category in chosen or k in st.session_state["assets"]]
 
 with st.container(horizontal=True, vertical_alignment="bottom"):
     selected = st.multiselect(
         "Assets", options, key="assets", persist_state="session", placeholder="Choose two or more assets",
         format_func=lambda k: f"{k} · {names.get(k, k)}",
-        help="Built-in assets and the ones you added. Type to search.",
+        help="Built-in assets, the shared catalogue and the ones you added, in category order. Type to search.",
     )
     st.page_link(page_path("add_assets"), label="Add an asset", icon=":material/add:")
+with st.expander("Assets by category", icon=":material/category:"):
+    shown = [e for e in ordered if not chosen or e.category in chosen]
+    st.dataframe(pd.DataFrame([{
+        "category": e.category_label, "asset": e.key, "name": e.name, "type": e.instrument_type,
+        "source": e.source_ref, "yours": e.key in mine_keys,
+    } for e in shown]), hide_index=True, column_config={
+        "category": "Category", "asset": st.column_config.TextColumn("Asset", pinned=True), "name": "Name",
+        "type": "Type", "source": "Source", "yours": st.column_config.CheckboxColumn("Added by you"),
+    }, alt="Assets by category")
 
 # ---- per-asset settings, kept between runs
 saved_assets: dict = st.session_state.setdefault("_per_asset", {})

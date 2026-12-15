@@ -202,6 +202,17 @@ portfolio has the lowest worst-case cost among all portfolios within your limits
   portfolio is not unique (any share of the riskless asset gives the same ratio), so these three
   are skipped with a note. An asset counts as riskless when its volatility is below a millionth of
   the most volatile asset's.
+* **A fixed rate held as notes.** A riskless 6% while Treasury bills pay less is a free lunch to
+  the optimiser, which is why `USD6` takes over every frontier it is in. `USD6MTM`
+  (`note:6%:2y:...`) holds the same 6% as a ladder of 2-year notes, each bought at par and valued
+  daily at 6% plus the change in the 2-year Treasury yield since its purchase:
+  value = 1.06^(2k) x 1.06^2 / (1.06 + y - y_bought)^tau, after k complete notes with tau years
+  left on the current one. It is back on the 6% path at every maturity and moves with rates in
+  between: since 2000 about 0.9% volatility a year and a worst fall of 1.4% (2.5% and 4.3% for
+  5-year notes). Its rate risk is real; its missing credit risk is not, so it still looks better
+  than any real asset paying 6%. `JAAA`, a fund of AAA-rated loan securitisations, is the real
+  comparison: little rate risk, some credit and liquidity risk, and a yield about one point above
+  T-bills.
 * **A fixed-growth unit measured daily.** Its value grows with calendar days, so a Monday's return
   covers three days and the others one: a volatility of about 0.2% a year that is not risk. Weekly
   returns (the app's default) remove it.

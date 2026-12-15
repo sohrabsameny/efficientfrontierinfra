@@ -8,7 +8,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from efrontier import __version__
-from efrontier.assets import AssetSpec
+from efrontier.assets import CATEGORIES, CATEGORY_LABELS, AssetSpec
 from efrontier.data.fred import API_KEY_ENV as FRED_API_KEY_ENV
 from efrontier.data.manual import parse_series, read_table, template_csv
 from efrontier.errors import EfrontierError
@@ -39,6 +39,14 @@ SYMBOL_HELP = {
 ws = workspace()
 st.title("Add assets")
 st.caption(privacy_note())
+
+
+CATEGORY_HELP = ("What the asset is exposed to; the asset picker groups assets by it. Left on 'From the asset "
+                 "class', an ETF or a fund goes under Other, so name the category of what it holds.")
+
+
+def _category_label(category: str | None) -> str:
+    return "From the asset class" if category is None else CATEGORY_LABELS[category]
 
 
 def _fred_keyless() -> bool:
@@ -85,10 +93,12 @@ with tab_own:
     currency = c3.text_input("Currency", key=f"own_ccy_{own_v}", placeholder="USD", max_chars=3,
                              help="ISO code of the values. Runs convert it to the base currency. Leave empty to use "
                                   "the values as they are.")
-    c4, c5, c6 = st.columns(3)
+    c4, c5, c5b, c6 = st.columns([2, 1, 1, 1])
     values = c4.segmented_control("The values are", list(VALUE_LABELS), format_func=VALUE_LABELS.get,
                                   default="prices", key=f"own_values_{own_v}", required=True)
     asset_class = c5.selectbox("Asset class", ASSET_CLASSES, index=ASSET_CLASSES.index("other"), key=f"own_class_{own_v}")
+    category = c5b.selectbox("Category", [None, *CATEGORIES], format_func=_category_label, key=f"own_cat_{own_v}",
+                             help=CATEGORY_HELP)
     order = c6.selectbox("Date order", list(ORDERS), format_func=ORDERS.get, key=f"own_order_{own_v}",
                          help="Only matters for dates such as 03/04/2024; ISO dates (2024-04-03) are never ambiguous")
     with st.expander("Columns and sheet", icon=":material/view_column:"):
@@ -137,7 +147,7 @@ with tab_own:
                 try:
                     spec, _ = ws.add_manual_asset(
                         key.strip(), data, name=name.strip() or None, filename=filename, kind=values,
-                        currency=currency.strip() or None, asset_class=asset_class,
+                        currency=currency.strip() or None, asset_class=asset_class, category=category,
                         date_column=date_col.strip() or None, value_column=value_col.strip() or None,
                         dayfirst=dayfirst, sheet=sheet_arg, overwrite=overwrite,
                     )
@@ -182,10 +192,12 @@ with tab_symbol:
     if provider == "fred" and _fred_keyless():
         st.caption("No FRED API key is set (FRED_API_KEY), so FRED's keyless download is used. It often does not "
                    "answer cloud servers; the check then stops after about 20 seconds.")
-    m1, m2, m3, m4 = st.columns(4)
+    m1, m2, m3, m3b, m4 = st.columns(5)
     mkey = m1.text_input("Key", key=f"mkt_key_{mkt_v}", placeholder="default: the symbol", max_chars=40)
     mname = m2.text_input("Name", key=f"mkt_name_{mkt_v}", placeholder="default: from the source")
     mclass = m3.selectbox("Asset class", ASSET_CLASSES, index=ASSET_CLASSES.index("other"), key=f"mkt_class_{mkt_v}")
+    mcat = m3b.selectbox("Category", [None, *CATEGORIES], format_func=_category_label, key=f"mkt_cat_{mkt_v}",
+                         help=CATEGORY_HELP)
     mccy = m4.text_input("Currency", key=f"mkt_ccy_{mkt_v}", placeholder="from the source", max_chars=3)
     if st.button("Check and add", type="primary", icon=":material/add:", key="mkt_add", disabled=not symbol.strip()):
         sym = symbol.strip()
@@ -195,7 +207,7 @@ with tab_symbol:
             meta_name = series.meta.get("longName") or series.meta.get("name") or series.meta.get("shortName")
             spec = AssetSpec(
                 key=(mkey.strip() or sym).replace("/", "-")[:40], name=mname.strip() or meta_name or sym,
-                provider=provider, symbol=sym, asset_class=mclass,
+                provider=provider, symbol=sym, asset_class=mclass, category=mcat,
                 currency=(mccy.strip().upper() or series.currency or None), origin="user",
             )
             if ws.registry.by_key(spec.key) is not None:

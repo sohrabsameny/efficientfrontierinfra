@@ -252,3 +252,19 @@ def test_resolver_turn_limit(workspace):
     llm = ScriptedLLM([turn(call(i, "search_instruments", query="x")) for i in range(5)])
     with pytest.raises(ResolutionError, match="within 3"):
         workspace.resolver(llm, max_turns=3).resolve("x")
+
+
+def test_resolver_takes_the_category_it_is_given(workspace):
+    def resolve(**extra):
+        llm = ScriptedLLM([
+            turn(call(1, "probe_price_history", provider="yahoo", symbol="TSLA")),
+            turn(call(2, "submit_asset", **{**SUBMIT, **extra})),
+        ])
+        return workspace.resolver(llm).resolve("Tesla").spec
+
+    assert resolve(category="equities").category == "equities"
+    assert resolve(asset_class="etf", category="nonsense").category == "other"  # ignored, not an error
+    from efrontier.llm.resolver import TOOLS
+
+    submit = next(t for t in TOOLS if t.name == "submit_asset")
+    assert submit.parameters["properties"]["category"]["enum"][:2] == ["equities", "bonds"]

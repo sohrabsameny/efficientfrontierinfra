@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.8 (2026-12-16)
+
+A realistic USD6, a real asset close to it, and assets grouped by category.
+
+- **`USD6MTM`, USD6 marked to market.** A new synthetic form, `note:<rate>%:<years>y:<date>`,
+  holds a fixed rate as a ladder of notes: each note is bought at par, accrues the rate to
+  maturity and is valued daily at the rate plus the change in the Treasury yield of its maturity
+  (FRED `DGS1` to `DGS10`) since purchase. `USD6MTM` is `note:6%:2y:2000-08-30`: back on the 6%
+  path at every maturity, about 0.9% volatility a year since 2000 and a worst fall of 1.4%. It has
+  rate risk but no default risk.
+- **`JAAA`, a real asset close to USD6.** The Janus Henderson AAA CLO ETF (Yahoo, since October
+  2020): floating-rate AAA loan securitisations with little rate risk, yielding about one point
+  above T-bills in late 2026.
+- **Categories.** Every asset has a category, what it is exposed to (equities, bonds and cash,
+  real estate, commodities, crypto, currencies, other), and a type (stock, ETF, futures, FRED
+  series, synthetic, your data...). Built-in and shared assets name theirs; your own take it from
+  the asset class unless you choose one.
+  - **Frontier page:** a *Categories* filter above the asset picker (assets already chosen stay
+    chosen), the picker in category order, and an *Assets by category* table.
+  - **Elsewhere in the app:** category and type in the results' asset table and on *Your assets*,
+    and a category choice on both *Add assets* forms.
+  - **Command line and services:** `efrontier assets list` prints the assets grouped by category,
+    and `--category` works on `assets import` and `assets add-manual`. The REST API
+    (`/assets/manual`), the JSON report (category and type of each asset) and catalogue
+    suggestions (an optional *Category* field) all carry it. The LLM resolver proposes a
+    category with each asset.
+- **Fixes.** Adding your own data with an unknown asset class or category is refused before
+  anything is saved, rather than failing after the data was stored.
+- **Project.** Tests for the note model (exact on the 6% path when yields do not move, the loss
+  when they rise, the recovery at maturity, the cache), categories and types, the picker filter,
+  the CLI list, the API and the report; every shared asset must name its category.
+
 ## v0.7 (2026-12-15)
 
 FRED series on cloud servers. On the public app, a run with `BRENT` waited two minutes and then

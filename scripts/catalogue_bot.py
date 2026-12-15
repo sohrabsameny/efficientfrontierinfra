@@ -60,7 +60,8 @@ def _listing(problems: list[str]) -> str:
 
 
 def passed_comment(spec: AssetSpec, evidence: Mapping[str, Any]) -> str:
-    return (f"**Check passed** for `{spec.key}` (`{spec.source_ref}`, {spec.asset_class}): "
+    return (f"**Check passed** for `{spec.key}` (`{spec.source_ref}`, {spec.asset_class}, "
+            f"{spec.category_label.lower()}): "
             f"{cat.evidence_text(evidence)}.\n\n"
             "The maintainer can add the `approved` label to put it in the shared catalogue. Every visitor of the "
             "app sees it after the next deployment.")
