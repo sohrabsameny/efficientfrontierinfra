@@ -190,6 +190,33 @@ the gap to the efficient frontier is the price of robustness at this radius.
 Every key portfolio gets the same worst-case figures, so you can compare them: the Wasserstein DRO
 portfolio has the lowest worst-case cost among all portfolios within your limits, by construction.
 
+## Riskless and smoothed assets
+
+* **Riskless assets.** An asset whose returns (numerically) do not vary, such as a unit growing a
+  fixed 6% a year measured weekly, or cash typed in with zero volatility, is riskless: its
+  variance and covariances are exactly zero, shrinkage is applied to the other assets only, and
+  the frontier comes from the quadratic programme, because the closed form needs an invertible
+  covariance matrix. The frontier then starts at the riskless asset. While it earns more than the
+  risk-free rate, the Sharpe ratio has no maximum and no tangency portfolio is reported.
+  Inverse-volatility and risk-parity weights divide by risk, and the maximum-diversification
+  portfolio is not unique (any share of the riskless asset gives the same ratio), so these three
+  are skipped with a note. An asset counts as riskless when its volatility is below a millionth of
+  the most volatile asset's.
+* **A fixed-growth unit measured daily.** Its value grows with calendar days, so a Monday's return
+  covers three days and the others one: a volatility of about 0.2% a year that is not risk. Weekly
+  returns (the app's default) remove it.
+* **Arithmetic annual returns.** Expected returns are the average return per period times the
+  periods in a year. For a unit growing 6% a year this gives ln(1.06) = 5.83%, the continuously
+  compounded rate, and a fund paying 12% a year in gold shows about ln(1.12) = 11.3% above gold.
+  Every asset is annualised the same way, so the comparison between them is fair.
+* **Smoothed series.** An index of averaged sales (the Case-Shiller home price index averages three
+  months of repeat sales) or an appraised NAV moves slowly and steadily: its returns are strongly
+  autocorrelated and its measured volatility understates its risk, so the optimiser favours it.
+  A lag-1 autocorrelation of returns above 0.5 triggers a warning.
+* **Publication lags.** Monthly and quarterly statistics arrive weeks or months after the period
+  they describe; the common window then ends at their last value, with a note rather than a
+  "delisted?" warning, as long as the lag is usual (up to 135 days for monthly data).
+
 ## Measures in the tables
 
 * **Expected return, volatility, Sharpe ratio**: annualised, from the inputs above.

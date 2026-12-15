@@ -46,6 +46,7 @@ SYNTHETIC = {
     "TSLA": (0.20, 0.55, False, "USD", "Tesla, Inc."),
     "VWRL.L": (0.08, 0.15, False, "GBp", "Vanguard FTSE All-World UCITS ETF"),
     "GBPUSD=X": (0.0, 0.08, False, "USD", "GBP/USD"),
+    "GC=F": (0.06, 0.15, False, "USD", "Gold Futures"),
 }
 
 

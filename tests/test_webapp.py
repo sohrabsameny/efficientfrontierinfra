@@ -119,6 +119,7 @@ def test_add_own_data_and_use_it(app):
     at = app
     at.switch_page(state.page_path("add_assets")).run()
     _ok(at)
+    assert any("FRED" in str(o) for o in at.selectbox(key="mkt_provider").options)
     # European style: semicolons, day.month.year dates, decimal commas
     navs = [100 * 1.007**i * (1 + 0.02 * np.sin(i)) for i in range(48)]
     csv = "date;nav\n" + "\n".join(f"{d.strftime('%d.%m.%Y')};{format(v, '.2f').replace('.', ',')}"

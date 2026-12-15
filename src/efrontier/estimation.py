@@ -30,8 +30,8 @@ import numpy as np
 import pandas as pd
 
 from .errors import InputError
-from .frequency import RANK, SLACK_DAYS, coarsest, detect_frequency, periods_per_year, resample_rule
-from .model import MarketInputs
+from .frequency import PUBLICATION_LAG_DAYS, RANK, SLACK_DAYS, coarsest, detect_frequency, periods_per_year, resample_rule
+from .model import RISKLESS_REL, MarketInputs
 
 FREQUENCIES = ("auto", "daily", "weekly", "monthly", "quarterly")
 MEAN_METHODS = ("historical", "ewma")
@@ -40,6 +40,9 @@ DEFAULT_HALFLIFE = {"daily": 126.0, "weekly": 26.0, "monthly": 12.0, "quarterly"
 WEEKLY_PPY = 365.25 / 7.0
 MONTHLY_PPY = 12.0
 STALE_DAYS = 30
+#: Lag-1 autocorrelation of returns above which a series looks smoothed (an index of averaged
+#: sales, an appraised NAV): its measured volatility understates its risk.
+SMOOTHED_AUTOCORR = 0.5
 
 
 @dataclass(frozen=True)
@@ -122,7 +125,13 @@ def prepare_series(
     latest = max(s.index[-1] for s in cleaned.values())
     for key, s in cleaned.items():
         lag = (latest - s.index[-1]).days
-        if lag > STALE_DAYS:
+        native = coverage[key]["native_frequency"]
+        if lag > STALE_DAYS and native in ("monthly", "quarterly") and lag <= PUBLICATION_LAG_DAYS[native]:
+            warnings.append(
+                f"{key}: {native} data published with a lag; its last value is for {s.index[-1].date()}, {lag} days "
+                "before the other assets, so the common window ends there"
+            )
+        elif lag > STALE_DAYS:
             warnings.append(
                 f"{key}: prices stop on {s.index[-1].date()}, {lag} days before the other assets (delisted or no longer "
                 "updated?); the common window ends there"
@@ -275,10 +284,31 @@ def ledoit_wolf_constant_correlation(returns: np.ndarray) -> tuple[np.ndarray, f
     return shrinkage * prior + (1 - shrinkage) * sample, shrinkage
 
 
+def riskless_columns(returns: np.ndarray, rel: float = RISKLESS_REL) -> np.ndarray:
+    """Columns whose returns (numerically) never vary, such as a fixed-growth unit measured weekly."""
+    x = np.asarray(returns, dtype=float)
+    sd = x.std(axis=0) if len(x) else np.zeros(x.shape[1])
+    top = float(sd.max()) if sd.size else 0.0
+    return sd <= rel * top if top > 0 else np.ones(x.shape[1], dtype=bool)
+
+
 def estimate_covariance(
     returns: np.ndarray, method: str = "sample", halflife: float = 126.0
 ) -> tuple[np.ndarray, float | None]:
+    """Covariance of the returns. Riskless columns get exactly zero variance and covariance (no
+    rounding noise), and shrinkage applies to the other assets only."""
     x = np.asarray(returns, dtype=float)
+    if x.ndim == 2 and x.shape[1] > 1:
+        still = riskless_columns(x)
+        if still.any():
+            n = x.shape[1]
+            cov = np.zeros((n, n))
+            if still.all():
+                return cov, None
+            risky = ~still
+            block, shrinkage = estimate_covariance(x[:, risky], method, halflife)
+            cov[np.ix_(risky, risky)] = block
+            return cov, shrinkage
     if method == "sample":
         return np.atleast_2d(np.cov(x, rowvar=False, ddof=1)), None
     if method == "ledoit_wolf":
@@ -359,6 +389,13 @@ def estimate_inputs(
         overridden.append(key)
 
     inputs = MarketInputs(assets, mu, cov)
+    still = [a for a, r in zip(assets, riskless_columns(x)) if r]
+    if still and len(still) < n:
+        warnings.append(
+            f"{', '.join(still)} {'does' if len(still) == 1 else 'do'} not vary from one {frequency} return to the next: "
+            "riskless here, so the frontier starts from it, the maximum Sharpe ratio has no limit while it earns more "
+            "than the risk-free rate, and reference portfolios that divide by risk are skipped"
+        )
     if n_obs < 10 * n:
         warnings.append(
             f"{n_obs} observations for {n} assets: estimates are noisy; consider a longer window or the "
@@ -368,6 +405,14 @@ def estimate_inputs(
     for key in assets:
         if zero_share[key] > 0.25:
             warnings.append(f"{key}: {zero_share[key]:.0%} of returns are exactly zero (stale or illiquid prices?)")
+    moving = [a for a, r in zip(assets, riskless_columns(x)) if not r]
+    for key in moving:
+        ac = float(returns[key].autocorr(lag=1)) if n_obs > 3 else float("nan")
+        if np.isfinite(ac) and ac > SMOOTHED_AUTOCORR:
+            warnings.append(
+                f"{key}: returns are strongly autocorrelated (lag-1 correlation {ac:.2f}), as in smoothed or "
+                "appraisal-based series; its volatility, and so its risk, is understated"
+            )
     corr = inputs.corr
     for i in range(n):
         for j in range(i + 1, n):

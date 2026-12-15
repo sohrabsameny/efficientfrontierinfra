@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.6 (2026-12-15)
+
+Gold and silver, Brent, real estate and Treasuries in the shared list, two new kinds of source, and
+products with a fixed yearly growth.
+
+- **New in the shared catalogue** (every visitor sees them, each checked for recent prices):
+  - gold and silver spot, per troy ounce: `XAU` and `XAG`, the COMEX front-month contracts on
+    Yahoo Finance (GC=F, SI=F), daily since August 2000;
+  - Brent crude, Europe spot price FOB: `BRENT`, from the US Energy Information Administration
+    through FRED, daily since 1987;
+  - real estate: `IYR` (US, since 2000), `RWO` (global REITs, 2008), `VNQI` (ex-US REITs, 2010) and
+    `CASESHILLER`, the S&P CoreLogic Case-Shiller US National Home Price Index (FRED, monthly since
+    1987), next to the built-in VNQ;
+  - Treasuries: `BIL` (1-3 month T-bills, 2007), `SHY` (1-3 years, 2002) and `EDV` (20-30 year
+    zero-coupon, 2008), next to the built-in IEF and TLT;
+  - three synthetic assets from 30 August 2000: `GOLD12` and `GOLD9`, gold funds paying 12% and 9%
+    a year in gold (one unit is one ounce on the base date, worth 1.12 ** (n / 365.25) times the
+    gold price n days later), and `USD6`, a US dollar unit compounding 6% a year.
+- **FRED source** (`fred:<series id>`): the St. Louis Fed's public CSV download, no key; also on
+  *Add assets → Market symbol*. FRED gives no currency, so the entry states it.
+- **Synthetic source** (`synthetic:compound:<rate>%:<base date>[:<provider>:<symbol>]`): a fixed
+  yearly growth over calendar days, on its own or on top of a Yahoo, CoinGecko, Binance or FRED
+  price, computed exactly from the underlying's cached prices.
+- **Riskless assets**: an asset whose returns do not vary (the 6% unit measured weekly) gets exactly
+  zero variance, Ledoit-Wolf shrinkage leaves it out, the frontier comes from the quadratic
+  programme (the closed form needs an invertible covariance), and inverse volatility, risk parity
+  and maximum diversification are skipped with a note naming it. Before, Ledoit-Wolf stopped the
+  run, and with short selling the frontier collapsed to one point.
+- **Monthly statistics and smoothed series**: a monthly or quarterly series ending weeks before the
+  others is reported as published with a lag, not as delisted; returns with a lag-1
+  autocorrelation above 0.5 (averaged or appraised values, such as the Case-Shiller index) get a
+  warning that their risk is understated. The catalogue accepts a monthly series whose last value
+  is up to 135 days old.
+- **Project.** `src/efrontier/data/fred.py`, `src/efrontier/data/synthetic.py`,
+  `tests/test_sources.py`; live tests for FRED and the new catalogue entries; 176 offline tests.
+
 ## v0.5 (2026-12-15)
 
 Portfolios for the worst case: Wasserstein distributionally robust optimisation (minimax).

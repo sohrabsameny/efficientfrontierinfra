@@ -48,6 +48,8 @@ def equal_weight(inputs: MarketInputs) -> np.ndarray:
 
 def inverse_volatility(inputs: MarketInputs) -> np.ndarray:
     vol = inputs.vol
+    if inputs.n > 1 and inputs.riskless.any():
+        raise InputError(f"inverse-volatility weights divide by volatility, and {inputs.riskless_names()} none")
     if (vol <= 0).any():
         raise InputError("inverse-volatility weights need every asset to have a positive volatility")
     w = 1.0 / vol
@@ -63,6 +65,8 @@ def risk_parity(inputs: MarketInputs, budgets: np.ndarray | None = None, tol: fl
     cov = inputs.cov
     n = inputs.n
     b = np.full(n, 1.0 / n) if budgets is None else np.asarray(budgets, dtype=float)
+    if n > 1 and inputs.riskless.any():
+        raise InputError(f"risk parity needs every asset to carry risk, and {inputs.riskless_names()} none")
     if (np.diag(cov) <= 0).any():
         raise InputError("risk parity needs every asset to have a positive variance")
     y = 1.0 / np.sqrt(np.diag(cov))
@@ -85,6 +89,9 @@ def _model(inputs: MarketInputs, constraints: Constraints | None) -> _Model:
 
 
 def max_diversification(inputs: MarketInputs, constraints: Constraints | None = None) -> np.ndarray:
+    if inputs.n > 1 and inputs.riskless.any():
+        raise InputError(f"the maximum-diversification portfolio is not unique when an asset has no risk "
+                         f"({inputs.riskless_names()} none): any share of it gives the same ratio")
     m = _model(inputs, constraints)
     w, note = m.max_ratio(inputs.vol, "maximum-diversification portfolio")
     if w is None:

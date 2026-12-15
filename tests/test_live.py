@@ -2,11 +2,12 @@
 
 import os
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from efrontier.config import parse_config
-from efrontier.data import BinanceSource, CoinGeckoSource, YahooSource
+from efrontier.data import BinanceSource, CoinGeckoSource, FredSource, YahooSource
 from efrontier.pipeline import Workspace, run
 
 pytestmark = [
@@ -31,6 +32,35 @@ def test_binance_history_and_search():
     s = BinanceSource().fetch("BTCUSDT", date(2020, 1, 1), date(2020, 12, 31))
     assert s.currency == "USDT" and len(s.prices) == 366
     assert BinanceSource().search("ETH")[0]["symbol"].startswith("ETH")
+
+
+def test_fred_history():
+    brent = FredSource().fetch("DCOILBRENTEU", date(2024, 1, 1), date(2024, 12, 31))
+    assert brent.currency is None and 240 <= len(brent.prices) <= 260 and 60 < brent.prices.median() < 100
+    homes = FredSource().fetch("CSUSHPINSA", date(2020, 1, 1), date(2024, 12, 31))
+    assert len(homes.prices) == 60
+
+
+def test_live_catalogue_additions(tmp_path, monkeypatch):
+    """The shared catalogue's metals, oil, real estate, Treasuries and synthetic funds in one run."""
+    import efrontier.assets
+
+    shipped = Path(__file__).resolve().parents[1] / "src" / "efrontier" / "catalogue.json"
+    monkeypatch.setattr(efrontier.assets, "CATALOGUE_FILE", shipped)  # the tests start from an empty catalogue
+    cfg = parse_config({
+        "name": "live_additions",
+        "assets": ["XAU", "XAG", "BRENT", "IYR", "BIL", "EDV", "GOLD12", "USD6"],
+        "risk_free_rate": 0.04,
+        "period": {"lookback_years": 3},
+        "estimation": {"frequency": "weekly", "covariance": "ledoit_wolf"},
+        "frontier": {"points": 30},
+        "plot": {"png": False, "html": False},
+    })
+    res = run(cfg, workspace=Workspace(tmp_path / "home"), out_dir=tmp_path / "out")
+    i = res.inputs.assets.index
+    assert res.estimation.diagnostics["observations"] > 100
+    assert res.inputs.riskless[i("USD6")] and res.frontier.gmv.weights[i("USD6")] > 0.99
+    assert abs((res.inputs.mu[i("GOLD12")] - res.inputs.mu[i("XAU")]) - 0.1133) < 0.01  # ln(1.12), weekly
 
 
 def test_live_frontier(tmp_path):

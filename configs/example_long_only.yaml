@@ -1,4 +1,4 @@
-# efrontier v0.5: a diversified long-only portfolio from market data
+# efrontier v0.6: a diversified long-only portfolio from market data
 name: long_only_mix
 assets:
   - SPY              # US equities (built-in registry key)

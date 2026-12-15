@@ -10,8 +10,10 @@ Asset references accepted in configs and on the command line:
 
 * ``"SPY"`` or ``"gold"``: a registry key or alias; if unknown, it becomes a free-text query for
   the LLM resolver;
-* ``"yahoo:AAPL"``, ``"coingecko:bitcoin"``, ``"binance:ETHUSDT"``, ``"csv:data/fund.csv#Close"``:
-  an explicit provider and symbol, no lookup needed;
+* ``"yahoo:AAPL"``, ``"coingecko:bitcoin"``, ``"binance:ETHUSDT"``, ``"fred:DCOILBRENTEU"``,
+  ``"csv:data/fund.csv#Close"``: an explicit provider and symbol, no lookup needed;
+* ``"synthetic:compound:12%:2000-08-30:yahoo:GC=F"``: a fixed yearly growth on its own or on top
+  of another asset's price (see ``efrontier.data.synthetic``);
 * a key of your own data (provider ``manual``), imported with ``efrontier assets import`` or the
   web app: refer to it by its key like any other asset;
 * a mapping with ``provider`` and ``symbol`` (plus optional key, name, currency, asset_class);
@@ -39,7 +41,7 @@ from .errors import InputError
 ASSET_CLASSES = ("equity", "etf", "index", "fund", "bond", "commodity", "fx", "crypto", "real_estate", "other")
 KEY_PATTERN = r"^[A-Za-z0-9^][A-Za-z0-9._\-=^+]{0,39}$"
 
-Provider = Literal["yahoo", "coingecko", "binance", "csv", "manual"]
+Provider = Literal["yahoo", "coingecko", "binance", "fred", "synthetic", "csv", "manual"]
 AssetClass = Literal["equity", "etf", "index", "fund", "bond", "commodity", "fx", "crypto", "real_estate", "other"]
 
 

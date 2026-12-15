@@ -24,6 +24,7 @@ from .assets import KEY_PATTERN, AssetRegistry, AssetSpec, MemoryAssetRegistry, 
 from .config import LLMConfig, RunConfig
 from .data import CurrencyConverter, DataSource, PriceCache, default_sources
 from .data.base import normalise_prices
+from .data.synthetic import SyntheticSource
 from .data.manual import MAX_ROWS, ManualSource, ManualStore, MemoryManualStore, ParsedSeries, parse_series, read_table
 from .dro import DROResult, DROSettings
 from .dro import compute as compute_dro
@@ -74,6 +75,10 @@ class Workspace:
         self.manual_store = manual_store if manual_store is not None else ManualStore(self.home / "manual")
         self.sources: dict[str, DataSource] = dict(sources) if sources is not None else default_sources(base_dir)
         self.sources.setdefault("manual", ManualSource(self.manual_store))
+        # Synthetic series read their underlying from this workspace's own sources, through its cache.
+        current = self.sources.get("synthetic")
+        if current is None or isinstance(current, SyntheticSource):
+            self.sources["synthetic"] = SyntheticSource(self.sources, self.cache)
         self.persistent = not isinstance(self.registry, MemoryAssetRegistry)
 
     @classmethod

@@ -14,6 +14,9 @@ RANK = {f: i for i, f in enumerate(ORDER)}
 PERIODS_PER_YEAR = {"weekly": 365.25 / 7.0, "monthly": 12.0, "quarterly": 4.0, "annual": 1.0}
 #: Days a period's last observation may fall before the period end and still count as complete.
 SLACK_DAYS = {"weekly": 1, "monthly": 4, "quarterly": 5, "annual": 7}
+#: How old the last value of a live series can be: monthly and quarterly statistics (a home price
+#: index, for example) are published weeks or months after the period they describe.
+PUBLICATION_LAG_DAYS = {"daily": 30, "weekly": 30, "monthly": 135, "quarterly": 230, "annual": 500}
 
 
 def detect_frequency(index: pd.DatetimeIndex) -> str:

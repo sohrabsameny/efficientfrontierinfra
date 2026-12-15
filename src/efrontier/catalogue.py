@@ -2,8 +2,9 @@
 
 The catalogue ships with the package as ``catalogue.json`` and sits between the built-in assets
 and each user's own (see ``efrontier.assets.load_catalogue``), so every visitor of the public
-app sees its entries. Only public market symbols (Yahoo Finance, Binance, CoinGecko) can enter
-it, never anyone's own data.
+app sees its entries. Only public data can enter it, never anyone's own: market symbols (Yahoo
+Finance, Binance, CoinGecko), FRED series, and synthetic assets built on them (a fixed yearly
+growth, see ``efrontier.data.synthetic``).
 
 How an asset gets in:
 
@@ -32,28 +33,35 @@ from .assets import ASSET_CLASSES, BUILTIN, CATALOGUE_FILE, KEY_PATTERN, AssetSp
 from .data import MARKET_PROVIDERS, CurrencyConverter, PriceCache, normalise_currency
 from .data.base import DataSource
 from .data.currency import MINOR_UNITS
+from .data.synthetic import SYMBOL as SYNTHETIC_SYMBOL
+from .data.synthetic import parse_symbol
 from .errors import EfrontierError, InputError
+from .frequency import PUBLICATION_LAG_DAYS, detect_frequency
 
 REPOSITORY = "sohrabsameny/efficientfrontierinfra"
 REPO_URL = f"https://github.com/{REPOSITORY}"
 ISSUE_TEMPLATE = "asset-suggestion.yml"
 TITLE_PREFIX = "Asset suggestion: "
 SUGGESTIONS_URL = f"{REPO_URL}/issues?q=label%3Aasset-suggestion"
-#: Providers whose symbols can be shared: public market data only.
-SHAREABLE_PROVIDERS = MARKET_PROVIDERS
-#: A symbol must return at least this many prices, the last one no older than ``MAX_AGE_DAYS``.
+#: Providers whose symbols can be shared: public data, and fixed growth built on it.
+SHAREABLE_PROVIDERS = (*MARKET_PROVIDERS, "synthetic")
+#: A symbol must return at least this many prices, the last one no older than ``MAX_AGE_DAYS``
+#: (longer for series published monthly or quarterly, which arrive weeks after the period ends).
 MIN_OBSERVATIONS = 30
 MAX_AGE_DAYS = 30
+MAX_AGE_BY_FREQUENCY = PUBLICATION_LAG_DAYS
 MAX_ALIASES = 8
 
 _SYMBOLS = {
     "yahoo": re.compile(r"^\^?[A-Za-z0-9][A-Za-z0-9.\-=]{0,29}$"),
     "binance": re.compile(r"^[A-Z0-9]{5,20}$"),
     "coingecko": re.compile(r"^[a-z0-9][a-z0-9\-]{0,59}$"),
+    "fred": re.compile(r"^[A-Z0-9_]{1,40}$"),
+    "synthetic": SYNTHETIC_SYMBOL,
 }
 # Plain text only: letters of any script, digits, spaces, light punctuation and ticker signs
 # (GC=F, ^GSPC); no markdown or HTML. Links are what markdown would make clickable.
-_TEXT = re.compile(r"^[\w^][\w .,&()'/+\-:=^]*$")
+_TEXT = re.compile(r"^[\w^][\w .,&()'/+\-:=^%]*$")
 _NOTE = re.compile(r"^[\w^][\w .,&()'/+\-:;%=^]*$")
 _CURRENCY = re.compile(r"^[A-Za-z]{3,5}$")
 _LINK = re.compile(r"https?:|www\.|://", re.IGNORECASE)
@@ -183,6 +191,14 @@ def validate_suggestion(fields: Mapping[str, str], shared: Sequence[AssetSpec] |
                         "shared")
     elif not _SYMBOLS[provider].match(symbol):
         problems.append(f"'{symbol[:60]}' does not look like a {provider} symbol")
+    elif provider == "synthetic":
+        try:
+            spec_ = parse_symbol(symbol)
+        except InputError as exc:
+            problems.append(str(exc))
+        else:
+            if spec_.provider is not None and not _SYMBOLS[spec_.provider].match(spec_.symbol or ""):
+                problems.append(f"'{spec_.symbol}' does not look like a {spec_.provider} symbol")
     if not name or len(name) > 80 or not _TEXT.match(name) or _LINK.search(name):
         problems.append("the name must be plain text of up to 80 characters, without links")
     if cls not in ASSET_CLASSES:
@@ -236,7 +252,8 @@ def check_prices(spec: AssetSpec, source: DataSource, fx_source: DataSource | No
     if len(prices) < MIN_OBSERVATIONS:
         raise InputError(f"{spec.source_ref} returned {len(prices)} prices; at least {MIN_OBSERVATIONS} are needed")
     last = prices.index[-1].date()
-    if (today - last).days > MAX_AGE_DAYS:
+    frequency = detect_frequency(prices.index)
+    if (today - last).days > MAX_AGE_BY_FREQUENCY.get(frequency, MAX_AGE_DAYS):
         raise InputError(f"the last price of {spec.source_ref} is from {last}; it looks delisted or stale")
     reported = series.currency
     if spec.currency and reported and normalise_currency(spec.currency)[:2] != normalise_currency(reported)[:2]:
@@ -253,6 +270,7 @@ def check_prices(spec: AssetSpec, source: DataSource, fx_source: DataSource | No
         "observations": int(len(prices)),
         "first_date": prices.index[0].date().isoformat(),
         "last_date": last.isoformat(),
+        "frequency": frequency,
         "currency": currency,
         "checked_on": today.isoformat(),
     }

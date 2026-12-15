@@ -23,11 +23,14 @@ from efrontier.webapp.state import (
 
 VALUE_LABELS = {"prices": "Prices or index levels", "returns_pct": "Returns in %", "returns": "Returns as decimals"}
 ORDERS = {"detect": "Detect", "dayfirst": "Day first (31/01/2024)", "monthfirst": "Month first (01/31/2024)"}
-SOURCES = {"yahoo": "Yahoo Finance", "coingecko": "CoinGecko", "binance": "Binance"}
+SOURCES = {"yahoo": "Yahoo Finance", "coingecko": "CoinGecko", "binance": "Binance", "fred": "FRED (St. Louis Fed)"}
 SYMBOL_HELP = {
     "yahoo": "Yahoo symbols such as AAPL, VWRL.L, ^GSPC, EURUSD=X or GC=F",
     "coingecko": "CoinGecko coin id such as bitcoin or arbitrum (the id in the coin's page address)",
     "binance": "Binance pair such as BTCUSDT or ETHUSDT",
+    "fred": "FRED series id such as DCOILBRENTEU (Brent spot) or CSUSHPINSA (US home prices), the last part of the "
+            "series page address. Prices or index levels only: a rate or a percentage is not a price. FRED gives no "
+            "currency, so enter it (USD for most series).",
 }
 
 ws = workspace()

@@ -20,14 +20,14 @@ body:
     id: provider
     attributes:
       label: Data provider
-      description: yahoo, binance or coingecko.
+      description: yahoo, binance, coingecko or fred (or synthetic, for a fixed yearly growth).
     validations:
       required: true
   - type: input
     id: symbol
     attributes:
       label: Provider symbol
-      description: For example AAPL or SAP.DE on Yahoo Finance, BTCUSDT on Binance, bitcoin on CoinGecko.
+      description: For example AAPL or SAP.DE on Yahoo Finance, BTCUSDT on Binance, bitcoin on CoinGecko, DCOILBRENTEU on FRED.
     validations:
       required: true
   - type: input

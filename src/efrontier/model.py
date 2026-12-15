@@ -15,6 +15,11 @@ from .errors import InputError
 
 # Relative tolerance used to decide whether a symmetric matrix is positive semi-definite.
 PSD_REL_TOL = 1e-8
+#: An asset whose volatility is below this fraction of the most volatile asset's counts as riskless
+#: (a fixed-growth unit measured weekly, cash typed in with zero volatility).
+RISKLESS_REL = 1e-6
+#: Portfolio volatility below this (annualised) is zero for the Sharpe ratio: no ratio is reported.
+VOL_EPS = 1e-9
 
 
 def _names(assets: Iterable[object]) -> tuple[str, ...]:
@@ -116,6 +121,17 @@ class MarketInputs:
     @property
     def vol(self) -> np.ndarray:
         return np.sqrt(np.clip(np.diag(self.cov), 0.0, None))
+
+    @property
+    def riskless(self) -> np.ndarray:
+        """Assets with (numerically) no risk: volatility at most ``RISKLESS_REL`` of the largest."""
+        v = self.vol
+        top = float(v.max()) if v.size else 0.0
+        return v <= RISKLESS_REL * top if top > 0 else np.ones(self.n, dtype=bool)
+
+    def riskless_names(self) -> str:
+        names = [a for a, r in zip(self.assets, self.riskless) if r]
+        return ", ".join(names) + (" has" if len(names) == 1 else " have")
 
     @property
     def corr(self) -> np.ndarray:
@@ -334,7 +350,7 @@ class Portfolio:
         var = float(w @ inputs.cov @ w)
         vol = float(np.sqrt(max(var, 0.0)))
         sharpe = None
-        if risk_free_rate is not None and vol > 0:
+        if risk_free_rate is not None and vol > VOL_EPS:
             sharpe = (ret - risk_free_rate) / vol
         return cls(_frozen(w), ret, vol, sharpe, label)
 

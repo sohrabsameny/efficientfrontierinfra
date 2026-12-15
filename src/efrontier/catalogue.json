@@ -72,6 +72,107 @@
       }
     },
     {
+      "key": "BIL",
+      "name": "SPDR Bloomberg 1-3 Month T-Bill ETF",
+      "provider": "yahoo",
+      "symbol": "BIL",
+      "asset_class": "etf",
+      "currency": "USD",
+      "aliases": [
+        "T-bills",
+        "treasury bills",
+        "US T-bills",
+        "1-3 month treasuries"
+      ],
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 4919,
+          "first_date": "2007-05-30",
+          "last_date": "2026-12-15",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
+        }
+      }
+    },
+    {
+      "key": "BRENT",
+      "name": "Brent crude oil, Europe spot price FOB (EIA, USD per barrel)",
+      "provider": "fred",
+      "symbol": "DCOILBRENTEU",
+      "asset_class": "commodity",
+      "currency": "USD",
+      "aliases": [
+        "Brent crude",
+        "Brent oil",
+        "Brent spot"
+      ],
+      "notes": "Daily spot price from the US Energy Information Administration through FRED, about a week behind the market. Not investable as such: futures funds earn a different return.",
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 9147,
+          "first_date": "1987-05-20",
+          "last_date": "2026-12-08",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
+        }
+      }
+    },
+    {
+      "key": "CASESHILLER",
+      "name": "S&P CoreLogic Case-Shiller U.S. National Home Price Index",
+      "provider": "fred",
+      "symbol": "CSUSHPINSA",
+      "asset_class": "real_estate",
+      "currency": "USD",
+      "aliases": [
+        "Case-Shiller",
+        "US home prices",
+        "US house prices",
+        "home price index"
+      ],
+      "notes": "Monthly, not seasonally adjusted, January 2000 = 100, about three months behind. Prices only, no rent; a 3-month average of repeat sales, so its volatility understates the risk of owning a house.",
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 477,
+          "first_date": "1987-01-01",
+          "last_date": "2026-09-01",
+          "frequency": "monthly",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
+        }
+      }
+    },
+    {
+      "key": "EDV",
+      "name": "Vanguard Extended Duration Treasury ETF",
+      "provider": "yahoo",
+      "symbol": "EDV",
+      "asset_class": "etf",
+      "currency": "USD",
+      "aliases": [
+        "zero-coupon treasuries",
+        "20-30y zero-coupon treasuries",
+        "extended duration treasuries"
+      ],
+      "notes": "Zero-coupon Treasury STRIPS of 20 to 30 years: more interest-rate risk than TLT.",
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 4751,
+          "first_date": "2008-01-29",
+          "last_date": "2026-12-15",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
+        }
+      }
+    },
+    {
       "key": "GE",
       "name": "GE Aerospace",
       "provider": "yahoo",
@@ -91,6 +192,54 @@
           "last_date": "2026-12-09",
           "currency": "USD",
           "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "GOLD12",
+      "name": "Gold fund paying 12% a year in gold (synthetic)",
+      "provider": "synthetic",
+      "symbol": "compound:12%:2000-08-30:yahoo:GC=F",
+      "asset_class": "fund",
+      "currency": "USD",
+      "aliases": [
+        "gold fund 12%",
+        "gold 12% fund"
+      ],
+      "notes": "One unit is one troy ounce of gold on 2000-08-30 and grows 12% a year in gold: price on day n = 1.12^(n/365.25) x the gold price in USD (COMEX front month).",
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 6599,
+          "first_date": "2000-08-30",
+          "last_date": "2026-12-15",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
+        }
+      }
+    },
+    {
+      "key": "GOLD9",
+      "name": "Gold fund paying 9% a year in gold (synthetic)",
+      "provider": "synthetic",
+      "symbol": "compound:9%:2000-08-30:yahoo:GC=F",
+      "asset_class": "fund",
+      "currency": "USD",
+      "aliases": [
+        "gold fund 9%",
+        "gold 9% fund"
+      ],
+      "notes": "One unit is one troy ounce of gold on 2000-08-30 and grows 9% a year in gold: price on day n = 1.09^(n/365.25) x the gold price in USD (COMEX front month).",
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 6599,
+          "first_date": "2000-08-30",
+          "last_date": "2026-12-15",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
         }
       }
     },
@@ -159,6 +308,29 @@
           "last_date": "2026-12-09",
           "currency": "USD",
           "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "IYR",
+      "name": "iShares U.S. Real Estate ETF",
+      "provider": "yahoo",
+      "symbol": "IYR",
+      "asset_class": "etf",
+      "currency": "USD",
+      "aliases": [
+        "US real estate",
+        "Dow Jones US Real Estate"
+      ],
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 6663,
+          "first_date": "2000-06-19",
+          "last_date": "2026-12-15",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
         }
       }
     },
@@ -371,6 +543,52 @@
       }
     },
     {
+      "key": "RWO",
+      "name": "SPDR Dow Jones Global Real Estate ETF",
+      "provider": "yahoo",
+      "symbol": "RWO",
+      "asset_class": "etf",
+      "currency": "USD",
+      "aliases": [
+        "global REITs",
+        "global real estate"
+      ],
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 4671,
+          "first_date": "2008-05-22",
+          "last_date": "2026-12-15",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
+        }
+      }
+    },
+    {
+      "key": "SHY",
+      "name": "iShares 1-3 Year Treasury Bond ETF",
+      "provider": "yahoo",
+      "symbol": "SHY",
+      "asset_class": "etf",
+      "currency": "USD",
+      "aliases": [
+        "1-3y treasuries",
+        "short treasuries"
+      ],
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 6135,
+          "first_date": "2002-07-30",
+          "last_date": "2026-12-15",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
+        }
+      }
+    },
+    {
       "key": "T",
       "name": "AT&T Inc.",
       "provider": "yahoo",
@@ -414,6 +632,109 @@
           "last_date": "2026-12-09",
           "currency": "USD",
           "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "USD6",
+      "name": "US dollar compounding 6% a year (synthetic)",
+      "provider": "synthetic",
+      "symbol": "compound:6%:2000-08-30",
+      "asset_class": "other",
+      "currency": "USD",
+      "aliases": [
+        "USD 6%",
+        "dollar 6%",
+        "6% dollar deposit"
+      ],
+      "notes": "1 USD on 2000-08-30, worth 1.06^(n/365.25) USD n days later. Riskless: with weekly or monthly returns it has no volatility at all.",
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 6860,
+          "first_date": "2000-08-30",
+          "last_date": "2026-12-15",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
+        }
+      }
+    },
+    {
+      "key": "VNQI",
+      "name": "Vanguard Global ex-U.S. Real Estate ETF",
+      "provider": "yahoo",
+      "symbol": "VNQI",
+      "asset_class": "etf",
+      "currency": "USD",
+      "aliases": [
+        "international REITs",
+        "ex-US real estate"
+      ],
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 4055,
+          "first_date": "2010-11-01",
+          "last_date": "2026-12-15",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
+        }
+      }
+    },
+    {
+      "key": "XAG",
+      "name": "Silver, spot price per troy ounce (COMEX front-month futures)",
+      "provider": "yahoo",
+      "symbol": "SI=F",
+      "asset_class": "commodity",
+      "currency": "USD",
+      "aliases": [
+        "silver",
+        "spot silver",
+        "silver bar",
+        "silver ounce",
+        "XAGUSD"
+      ],
+      "notes": "The continuous front-month COMEX silver contract as the price of one troy ounce.",
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 6600,
+          "first_date": "2000-08-30",
+          "last_date": "2026-12-15",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
+        }
+      }
+    },
+    {
+      "key": "XAU",
+      "name": "Gold, spot price per troy ounce (COMEX front-month futures)",
+      "provider": "yahoo",
+      "symbol": "GC=F",
+      "asset_class": "commodity",
+      "currency": "USD",
+      "aliases": [
+        "gold bar",
+        "spot gold",
+        "gold spot",
+        "gold ounce",
+        "physical gold",
+        "XAUUSD"
+      ],
+      "notes": "The continuous front-month COMEX gold contract as the price of one troy ounce; a real bar adds dealer spreads and storage.",
+      "added_at": "2026-12-15",
+      "meta": {
+        "checked": {
+          "observations": 6599,
+          "first_date": "2000-08-30",
+          "last_date": "2026-12-15",
+          "frequency": "daily",
+          "currency": "USD",
+          "checked_on": "2026-12-15"
         }
       }
     },

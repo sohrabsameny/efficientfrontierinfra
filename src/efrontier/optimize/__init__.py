@@ -46,8 +46,8 @@ def compute_frontier(
     engine = (engine or "auto").lower()
     if engine not in ENGINES:
         raise InputError(f"unknown engine '{engine}'; choose one of {', '.join(ENGINES)}")
-    if engine == "auto":
-        engine = "analytic" if constraints.is_budget_only else "qp"
+    if engine == "auto":  # the closed form needs an invertible covariance: no riskless asset
+        engine = "analytic" if constraints.is_budget_only and not inputs.riskless.any() else "qp"
     if engine == "analytic":
         if not constraints.is_budget_only:
             raise InputError(

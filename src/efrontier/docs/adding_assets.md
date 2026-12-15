@@ -1,14 +1,15 @@
 # Adding assets, including your own data
 
-efrontier v0.5. This guide covers every way to bring an asset into a frontier, with exact rules for
+efrontier v0.6. This guide covers every way to bring an asset into a frontier, with exact rules for
 files of your own.
 
 ## Which way to use
 
 | You have | Use | Where |
 |---|---|---|
-| A common ETF, index or coin (SPY, AGG, GLD, BTC ...) | the built-in list | already there; see *Your assets → Built-in assets* |
-| A symbol that Yahoo Finance, CoinGecko or Binance knows | **Market symbol** | web app: *Add assets → Market symbol*; command line: `efrontier assets add-manual`; config: `yahoo:VWRL.L` |
+| A common ETF, index or coin (SPY, AGG, GLD, BTC ...), gold or silver, Brent oil, real estate, Treasuries | the built-in list and the shared catalogue | already there; see *Your assets → Built-in and shared assets* |
+| A symbol that Yahoo Finance, CoinGecko or Binance knows, or a FRED series | **Market symbol** | web app: *Add assets → Market symbol*; command line: `efrontier assets add-manual`; config: `yahoo:VWRL.L`, `fred:DCOILBRENTEU` |
+| A product with a fixed yearly growth, on its own or on top of another asset | **Synthetic asset** | config or command line: `synthetic:compound:12%:2000-08-30:yahoo:GC=F` |
 | Your own prices or returns: a fund NAV, a private asset, a portfolio you track, an index you compute | **Your own data** | web app: *Add assets → Your own data*; command line: `efrontier assets import`; REST: `POST /assets/manual`; Python: `Workspace.add_manual_asset` |
 | A name but no symbol | **Find with an LLM** (your Anthropic or OpenRouter key) | web app: *Add assets → Find with an LLM*; command line: `efrontier assets add "Emaar Properties"` |
 | No history at all: assumed returns, volatilities and correlations | **Direct inputs** | web app: *Direct inputs*; config: `moments:` |
@@ -156,9 +157,38 @@ template; `GET /bundle` and `POST /bundle` export and import bundles.
 ## A market symbol
 
 Pick the source and type the symbol: Yahoo Finance (`AAPL`, `VWRL.L`, `^GSPC`, `EURUSD=X`,
-`GC=F`), CoinGecko (the coin id from its page address, such as `bitcoin` or `arbitrum`) or Binance
-(a pair such as `BTCUSDT`). *Check and add* fetches the prices first, so a wrong symbol fails
-before it reaches your list. In a config, `yahoo:VWRL.L` works without adding anything.
+`GC=F`), CoinGecko (the coin id from its page address, such as `bitcoin` or `arbitrum`), Binance
+(a pair such as `BTCUSDT`) or FRED, the database of the Federal Reserve Bank of St. Louis (the
+series id at the end of the series page address, such as `DCOILBRENTEU` for the Brent spot price
+or `CSUSHPINSA` for US home prices). *Check and add* fetches the prices first, so a wrong symbol
+fails before it reaches your list. In a config, `yahoo:VWRL.L` or `fred:DCOILBRENTEU` works
+without adding anything.
+
+FRED holds many kinds of series. Use price or index levels only: a rate or a percentage (a yield,
+an inflation rate) is not a price, and its "returns" would mean nothing. FRED reports no currency,
+so give one (USD for most series). Monthly series arrive weeks after the month they describe;
+mixed with daily assets, every asset is then measured monthly.
+
+## A synthetic asset
+
+A product that promises a fixed yearly growth is a formula rather than a market price, so efrontier
+computes it exactly:
+
+* `synthetic:compound:6%:2000-08-30`: 1 US dollar on 30 August 2000, worth 1.06 ** (n / 365.25)
+  dollars n calendar days later, quoted on business days;
+* `synthetic:compound:12%:2000-08-30:yahoo:GC=F`: one unit of another asset on the base date,
+  growing 12% a year in that asset: price on day n = 1.12 ** (n / 365.25) x the asset's price that
+  day (here the gold price in US dollars per troy ounce, so one unit is one ounce on the base date).
+
+The rate can be from -50% to 100% a year, the base date is any past date, and the underlying is a
+Yahoo Finance, CoinGecko, Binance or FRED symbol (synthetic assets do not nest). Only the level of
+the price depends on the base date; returns do not.
+
+A unit with no underlying carries no risk. With weekly or monthly returns it does not vary at all:
+the frontier starts from it, the maximum Sharpe ratio has no limit while it earns more than the
+risk-free rate, and the reference portfolios that divide by risk (inverse volatility, risk parity,
+maximum diversification) are skipped, each with a note. With daily returns it shows a small
+volatility (about 0.2% a year) only because a Monday's return covers three calendar days.
 
 ## Find with an LLM
 
@@ -179,9 +209,10 @@ minutes, confirming that the symbol returns recent prices; the maintainer then d
 approved asset appears for everyone with the next deployment, listed under *Built-in and shared
 assets*.
 
-Only public market symbols can be suggested (Yahoo Finance, Binance, CoinGecko), never your own
-data, and only the symbol and its description are shared. Names and notes must be plain text
-without links. A suggestion needs at least 30 prices, the last one less than 30 days old.
+Only public data can be suggested (Yahoo Finance, Binance, CoinGecko, FRED, and synthetic assets
+built on them), never your own data, and only the symbol and its description are shared. Names
+and notes must be plain text without links. A suggestion needs at least 30 prices, the last one
+less than 30 days old (135 days for a monthly series, which is published later).
 
 ## Direct inputs
 

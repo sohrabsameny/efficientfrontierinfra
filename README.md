@@ -1,9 +1,10 @@
-# efrontier v0.5: efficient frontier infrastructure
+# efrontier v0.6: efficient frontier infrastructure
 
 [![tests](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml/badge.svg)](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml)
 
 Builds and plots the **efficient frontier** (expected return against standard deviation) for any
-set of assets: market data, your own price or return series, or assumptions you type in. It
+set of assets: market data, official series from FRED, products with a fixed yearly growth, your
+own price or return series, or assumptions you type in. It
 estimates annualised expected returns and covariances, solves the mean-variance problem under your
 limits, compares the result with reference and your own portfolios, marks the portfolio with the
 highest **deflated Sharpe ratio** (the one most likely to beat luck) and the **Wasserstein DRO**
@@ -87,18 +88,18 @@ Each run writes a timestamped folder under `runs/` (the version is in every file
 
 | File | Content |
 | --- | --- |
-| `frontier_v0.5.html` | Interactive report with every chart and table (light and dark themes, works offline) |
-| `frontier_v0.5.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
-| `dsr_v0.5.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
-| `dro_v0.5.png`, `robust_frontier_v0.5.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
-| `weights_v0.5.png`, `risk_v0.5.png` | Weights and risk contributions along the efficient frontier |
-| `correlation_v0.5.png` | Correlation heatmap |
-| `history_v0.5.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
-| `frontier_points_v0.5.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
-| `portfolios_v0.5.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
-| `dro_path_v0.5.csv`, `robust_frontier_v0.5.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
-| `asset_inputs_v0.5.csv`, `correlation_v0.5.csv`, `growth_v0.5.csv` | Inputs and statistics per asset, correlations, growth paths |
-| `report_v0.5.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
+| `frontier_v0.6.html` | Interactive report with every chart and table (light and dark themes, works offline) |
+| `frontier_v0.6.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
+| `dsr_v0.6.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
+| `dro_v0.6.png`, `robust_frontier_v0.6.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
+| `weights_v0.6.png`, `risk_v0.6.png` | Weights and risk contributions along the efficient frontier |
+| `correlation_v0.6.png` | Correlation heatmap |
+| `history_v0.6.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
+| `frontier_points_v0.6.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
+| `portfolios_v0.6.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
+| `dro_path_v0.6.csv`, `robust_frontier_v0.6.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
+| `asset_inputs_v0.6.csv`, `correlation_v0.6.csv`, `growth_v0.6.csv` | Inputs and statistics per asset, correlations, growth paths |
+| `report_v0.6.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
 
 ## Your own data
 
@@ -124,13 +125,23 @@ An asset reference in a config or on the command line can be:
 | Form | Example | Resolved by |
 | --- | --- | --- |
 | Registry key or alias | `SPY`, `gold`, `bitcoin`, `MYFUND` | the registry (built-in list plus your assets) |
-| Provider and symbol | `yahoo:SAP.DE`, `binance:ETHUSDT`, `coingecko:arbitrum`, `csv:data/fund.csv#Close` | no lookup |
+| Provider and symbol | `yahoo:SAP.DE`, `binance:ETHUSDT`, `coingecko:arbitrum`, `fred:DCOILBRENTEU`, `csv:data/fund.csv#Close` | no lookup |
+| Synthetic | `synthetic:compound:6%:2000-08-30`, `synthetic:compound:12%:2000-08-30:yahoo:GC=F` | computed: a fixed yearly growth, on its own or on top of another asset's price |
 | Free text | `Emaar Properties`, `{query: "Arbitrum token", key: ARB}` | the LLM resolver, then stored |
 
 Data sources: **Yahoo Finance** (equities, ETFs, indices, funds, FX, futures, major crypto; prices
 adjusted for splits and dividends), **Binance** spot pairs, **CoinGecko** (long-tail tokens; 365
-days on the free tier), **CSV** files and **your own data**. All prices are converted to
+days on the free tier), **FRED**, the St. Louis Fed's database (official series such as the EIA
+Brent spot price and the Case-Shiller home price index; no key needed), **synthetic** assets (a
+fixed yearly growth, exact), **CSV** files and **your own data**. All prices are converted to
 `data.base_currency` (USD by default) with Yahoo FX rates.
+
+Ready in the asset list, next to the built-in ETFs and crypto: gold and silver spot (COMEX
+front-month, since 2000), Brent spot (EIA via FRED, since 1987), real estate (VNQ, IYR, RWO,
+VNQI, and the Case-Shiller US home price index, monthly), Treasuries (BIL T-bills, SHY, IEF, TLT,
+EDV), WTI, wheat, large US stocks, and three synthetic assets: gold funds paying 12% (`GOLD12`)
+and 9% (`GOLD9`) a year in gold, and a US dollar unit compounding 6% a year (`USD6`), each starting
+on 30 August 2000 at one ounce of gold or one dollar.
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...    # or OPENROUTER_API_KEY=sk-or-...
@@ -195,8 +206,9 @@ button on the sleeping page.
 ## Shared catalogue
 
 Assets a visitor adds live only in their session. Every visitor can use the built-in assets and the
-**shared catalogue** (`src/efrontier/catalogue.json`): public market symbols that visitors suggested
-and you approved. Anyone's own data never enters it.
+**shared catalogue** (`src/efrontier/catalogue.json`): public market symbols and FRED series that
+visitors suggested and you approved, and synthetic assets built on them. Anyone's own data never
+enters it.
 
 1. On **Your assets**, a visitor selects one of their market-data assets and chooses *Suggest for
    the shared catalogue*. GitHub opens a new issue from `.github/ISSUE_TEMPLATE/asset-suggestion.yml`
@@ -266,7 +278,7 @@ src/efrontier/
   analytics.py        risk contributions, tail risk, in-sample history
   dsr.py              deflated Sharpe ratio, its benchmark and the Max DSR search
   dro.py              Wasserstein DRO: worst-case mean-CVaR portfolio, radius by cross-validation, robust frontier
-  data/               yahoo, coingecko, binance, csv and manual (your data) sources; cache; currency
+  data/               yahoo, coingecko, binance, fred, synthetic, csv and manual (your data) sources; cache; currency
   assets.py           asset registry and references
   catalogue.py        shared catalogue: suggestion links, checks; catalogue.json holds the entries
   llm/                providers.py (Claude, OpenRouter), resolver.py (agent)
@@ -301,6 +313,9 @@ GitHub Actions runs the offline tests on Python 3.10, 3.12 and 3.14, and the web
 - History charts are in-sample: the weights were chosen with the same data. So is the deflated
   Sharpe ratio, and it deflates only for the tries it knows about: set `analysis.dsr.trials` to
   count the asset sets, windows and settings you tried before.
+- A riskless asset (the 6% dollar unit, measured weekly) takes the low-risk end of the frontier and
+  makes the maximum Sharpe ratio unbounded while it beats the risk-free rate; smoothed series (the
+  Case-Shiller index) look less risky than they are. Both come with warnings.
 - The Wasserstein DRO guards against distributions within its radius of the history, not against
   everything: the radius comes from the same data (by cross-validation), and with few returns the
   folds are short and the radius noisy. It needs price history, so direct inputs have none.

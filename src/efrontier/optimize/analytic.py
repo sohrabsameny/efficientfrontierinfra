@@ -61,6 +61,11 @@ class FrontierConstants:
 
 def frontier_constants(inputs: MarketInputs) -> FrontierConstants:
     cov = inputs.cov
+    if inputs.n > 1 and inputs.riskless.any():
+        raise InputError(
+            f"{inputs.riskless_names()} no risk, so the covariance matrix is singular and the closed-form frontier "
+            "does not exist; use the qp engine"
+        )
     try:
         factor = linalg.cho_factor(cov, lower=True, check_finite=False)
     except linalg.LinAlgError:
