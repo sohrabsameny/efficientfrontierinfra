@@ -7,8 +7,8 @@ The portfolio most likely to beat luck: the deflated Sharpe ratio.
 - **Max DSR.** Every run with price history scores the deflated Sharpe ratio (DSR; Bailey and
   López de Prado, 2014) and marks the portfolio with the highest one: a ring in the maximum-Sharpe
   colour on the frontier, a dashed line in the history charts, a row in the key-portfolio tables.
-  The DSR is the probability that a portfolio's true Sharpe ratio beats the best that N tries
-  without skill would show, allowing for skewness and fat tails.
+  The DSR is the probability that a portfolio's true Sharpe ratio beats SR₀, the best that the same
+  search would show without skill, allowing for skewness and fat tails.
 - **SR₀ from your own search.** By default SR₀, the best Sharpe ratio expected without skill, is
   simulated: every asset's mean is removed, the returns are resampled 200 times and the same
   constrained maximum-Sharpe search runs on each resample; SR₀ is the average best, shown with its

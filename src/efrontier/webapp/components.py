@@ -214,8 +214,9 @@ def portfolio_card(result: RunResult, portfolio: Portfolio, label: str, dark: bo
                 st.metric("Max drawdown (in-sample)", pct(a.history.get("max_drawdown")))
             if a.dsr:
                 st.metric("DSR (in-sample)", probability(a.dsr.get("dsr")),
-                          help="Deflated Sharpe ratio: probability that the true Sharpe ratio beats the best of N tries "
-                               f"without skill. PSR(0), before deflation: {probability(a.dsr.get('psr_0'))}")
+                          help="Deflated Sharpe ratio: probability that the true Sharpe ratio beats SR₀, the best "
+                               "that the search would show without skill. PSR(0), before deflation: "
+                               f"{probability(a.dsr.get('psr_0'))}")
         if a.within_constraints is False:
             st.warning("This portfolio breaks the limits of this run.", icon=":material/rule:")
         st.plotly_chart(composition_plotly(portfolio, result.inputs, dark=dark), theme=None, config=PLOTLY_CONFIG,
