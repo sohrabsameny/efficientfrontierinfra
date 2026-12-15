@@ -14,7 +14,9 @@ Historical (only when price history was used; in-sample, so flattering for optim
 
 * portfolio returns with fixed weights rebalanced every period, growth of 1, compound annual
   growth, realised volatility, Sortino ratio (downside deviation below the risk-free rate),
-  maximum drawdown, Calmar ratio, and 95% historical VaR and expected shortfall per period.
+  maximum drawdown, Calmar ratio, and 95% historical VaR and expected shortfall per period;
+* the realised Sharpe ratio, skewness and kurtosis, and the probabilistic and deflated Sharpe
+  ratios against the run's benchmark (see ``efrontier.dsr``).
 """
 
 from __future__ import annotations
@@ -122,6 +124,7 @@ class PortfolioAnalytics:
     risk_contributions: dict[str, float]
     within_constraints: bool | None = None
     history: dict = field(default_factory=dict)
+    dsr: dict = field(default_factory=dict)  # DSRStats.to_dict() when the run has a DSR benchmark
 
     def row(self) -> dict:
         """One flat record for tables and CSV files."""
@@ -138,6 +141,9 @@ class PortfolioAnalytics:
         }
         for k in ("realised_cagr", "realised_volatility", "sortino", "max_drawdown", "calmar", "var_95_period", "es_95_period"):
             out[k] = self.history.get(k)
+        out["realised_sharpe"] = self.dsr.get("realised_sharpe_annual")
+        for k in ("skewness", "kurtosis", "psr_0", "dsr", "years_needed"):
+            out[k] = self.dsr.get(k)
         out.update({f"w_{a}": w for a, w in self.weights.items()})
         out.update({f"rc_{a}": rc for a, rc in self.risk_contributions.items()})
         return out
@@ -152,7 +158,9 @@ def analyse(
     returns: pd.DataFrame | None = None,
     periods_per_year: float | None = None,
     rf: float | None = None,
+    dsr=None,
 ) -> PortfolioAnalytics:
+    """``dsr`` is the run's ``DSRResult`` (anything with ``evaluate(weights)``), for the DSR scores."""
     w = portfolio.weights
     var95, es95 = parametric_var(portfolio.expected_return, portfolio.volatility)
     rc = risk_contributions(w, inputs.cov)
@@ -172,6 +180,7 @@ def analyse(
         risk_contributions=dict(zip(inputs.assets, map(float, rc))),
         within_constraints=None if constraints is None else constraints.max_violation(w) <= 1e-7,
         history=hist,
+        dsr={} if dsr is None else dsr.evaluate(w).to_dict(),
     )
 
 

@@ -1,11 +1,12 @@
-# efrontier v0.2: efficient frontier infrastructure
+# efrontier v0.4: efficient frontier infrastructure
 
 [![tests](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml/badge.svg)](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml)
 
 Builds and plots the **efficient frontier** (expected return against standard deviation) for any
 set of assets: market data, your own price or return series, or assumptions you type in. It
 estimates annualised expected returns and covariances, solves the mean-variance problem under your
-limits, compares the result with reference and your own portfolios, and produces interactive and
+limits, compares the result with reference and your own portfolios, marks the portfolio with the
+highest **deflated Sharpe ratio** (the one most likely to beat luck), and produces interactive and
 static charts with machine-readable reports.
 
 New assets can also be described in plain words ("Emaar Properties", "the Arbitrum token"): with a
@@ -24,11 +25,13 @@ Run it locally with `efrontier web`, or deploy it on Streamlit Community Cloud (
 
 * **Frontier**: choose assets and settings (history, frequency, estimators, risk-free rate,
   long-only or short selling, weight caps, per-asset limits, group limits, your own expected
-  returns, your own portfolios), compute, and explore nine tabs: the frontier (click any point to
-  see its weights and risk), allocation and risk contributions along the frontier, correlation
-  heatmap, in-sample history and drawdowns, a table of key portfolios with risk measures, asset
-  statistics, an explorer (target return, target volatility, risk aversion or your own weights)
-  and downloads (HTML report, CSV tables, JSON, YAML configuration, PNG charts).
+  returns, your own portfolios, the deflated Sharpe ratio's trials and confidence), compute, and
+  explore ten tabs: the frontier (click any point to see its weights, risk and DSR), the deflated
+  Sharpe ratio along the frontier with the Max DSR portfolio, allocation and risk contributions
+  along the frontier, correlation heatmap, in-sample history and drawdowns, a table of key
+  portfolios with risk measures, asset statistics, an explorer (target return, target volatility,
+  risk aversion or your own weights) and downloads (HTML report, CSV tables, JSON, YAML
+  configuration, PNG charts).
 * **Direct inputs**: a frontier from expected returns, volatilities and correlations you type in.
 * **Add assets**: your own data (CSV, Excel or pasted rows, with a live preview), a market symbol
   (Yahoo Finance, CoinGecko, Binance, with search), or a description resolved by an LLM.
@@ -65,6 +68,9 @@ efrontier web                    # http://127.0.0.1:8501
 # Four built-in assets, weekly returns over 5 years, 4% risk-free rate
 efrontier frontier SPY AGG GLD BTC --rf 0.04 --frequency weekly --covariance ledoit_wolf
 
+# Deflate for the 20 configurations you tried before this one, at 90% confidence
+efrontier frontier SPY AGG GLD BTC --rf 0.04 --frequency weekly --dsr-trials 20 --dsr-confidence 0.9
+
 # Full configurations (see configs/)
 efrontier run configs/example_long_only.yaml
 efrontier run configs/example_own_data.yaml     # market assets plus a fund of your own
@@ -75,15 +81,16 @@ Each run writes a timestamped folder under `runs/` (the version is in every file
 
 | File | Content |
 | --- | --- |
-| `frontier_v0.2.html` | Interactive report with every chart and table (light and dark themes, works offline) |
-| `frontier_v0.2.png` | Frontier with assets, GMV, maximum Sharpe, reference and your portfolios, capital market line |
-| `weights_v0.2.png`, `risk_v0.2.png` | Weights and risk contributions along the efficient frontier |
-| `correlation_v0.2.png` | Correlation heatmap |
-| `history_v0.2.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
-| `frontier_points_v0.2.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions |
-| `portfolios_v0.2.csv` | Key portfolios with VaR, ES, diversification ratio, effective N and in-sample history measures |
-| `asset_inputs_v0.2.csv`, `correlation_v0.2.csv`, `growth_v0.2.csv` | Inputs and statistics per asset, correlations, growth paths |
-| `report_v0.2.json` | Everything above plus the configuration, data coverage and estimator diagnostics |
+| `frontier_v0.4.html` | Interactive report with every chart and table (light and dark themes, works offline) |
+| `frontier_v0.4.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, reference and your portfolios, capital market line |
+| `dsr_v0.4.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
+| `weights_v0.4.png`, `risk_v0.4.png` | Weights and risk contributions along the efficient frontier |
+| `correlation_v0.4.png` | Correlation heatmap |
+| `history_v0.4.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
+| `frontier_points_v0.4.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
+| `portfolios_v0.4.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures and DSR |
+| `asset_inputs_v0.4.csv`, `correlation_v0.4.csv`, `growth_v0.4.csv` | Inputs and statistics per asset, correlations, growth paths |
+| `report_v0.4.json` | Everything above plus the configuration, data coverage, estimator diagnostics and the DSR benchmark |
 
 ## Your own data
 
@@ -140,7 +147,7 @@ version `2026-10-21`) and `anthropic/claude-sonnet-5.5` on OpenRouter.
 | `estimation` | `frequency` (daily, weekly, monthly, quarterly, auto), `mean` (historical, ewma), `covariance` (sample, ledoit_wolf, ewma), `halflife`, `periods_per_year`, `expected_returns` (your views), `min_observations` |
 | `constraints` | `short_selling` (default false), `default_bounds`, `bounds` per asset, `groups` with `min` and `max` |
 | `frontier` | `points`, `engine` (auto, analytic, qp), `include_inefficient`, `compare_unconstrained`, `solver` |
-| `analysis` | `reference_portfolios` (equal_weight, inverse_volatility, risk_parity, max_diversification), `custom_portfolios` (name: {asset: weight}), `normalise_custom` |
+| `analysis` | `reference_portfolios` (equal_weight, inverse_volatility, risk_parity, max_diversification), `custom_portfolios` (name: {asset: weight}), `normalise_custom`, `dsr` (`enabled`, `sr0_from`: simulated, assets or effective_assets, `trials`, `trials_variance`, `simulations`, `confidence`, `search`: all or frontier) |
 | `plot` | `png`, `html`, `title`, `random_portfolios`, `color_cloud_by_sharpe`, `show_assets`, `show_cml`, `show_reference`, `show_custom`, `log_growth`, `plotlyjs` (embed or cdn) |
 | `llm` | `provider`, `model`, `api_key_env`, `auto_accept`, `min_confidence`, `max_turns`, `max_tokens`, `extra` |
 | `data` | `base_currency` (null keeps quotes as they are), `cache_ttl_hours`, `refresh` |
@@ -152,8 +159,10 @@ In short: simple returns on the dates all assets share, annualised; historical o
 (or your own views); sample, Ledoit-Wolf or EWMA covariance; the frontier as the closed-form
 Markowitz solution when only the budget applies, otherwise as convex quadratic programmes (cvxpy
 with Clarabel) under your limits; exact maximum-Sharpe and maximum-diversification portfolios;
-risk parity by coordinate descent. **[How the frontier is computed](src/efrontier/docs/method.md)**
-has every formula, the measures in the tables and where the estimates mislead.
+risk parity by coordinate descent; the deflated Sharpe ratio of Bailey and López de Prado (2014),
+with SR₀ simulated by rerunning your search on no-skill resamples (or set from an N), and the
+portfolio that maximises it under your limits. **[How the frontier is computed](src/efrontier/docs/method.md)** has every
+formula, the measures in the tables and where the estimates mislead.
 
 ## Deploy on Streamlit Community Cloud
 
@@ -205,7 +214,7 @@ curl -s 'localhost:8000/frontier?format=png&chart=risk' -H 'content-type: applic
 
 | Endpoint | Purpose |
 | --- | --- |
-| `POST /frontier?format=json\|html\|png&chart=frontier\|weights\|risk\|correlation\|history` | Run a configuration (same schema as the YAML files) |
+| `POST /frontier?format=json\|html\|png&chart=frontier\|weights\|risk\|correlation\|history\|dsr` | Run a configuration (same schema as the YAML files) |
 | `GET /assets`, `GET /assets/{key}`, `GET /assets/{key}/series` | Registry entries and price series |
 | `POST /assets`, `DELETE /assets/{key}` | Add a market symbol (or an accepted LLM proposal); remove one of your assets |
 | `POST /assets/manual` | Add your own data (CSV text, or a base64 Excel file) |
@@ -228,7 +237,8 @@ from efrontier.config import load_config
 from efrontier.pipeline import run
 result = run(load_config("configs/example_long_only.yaml")[0])
 for a in result.analytics():
-    print(a.label, round(a.sharpe or 0, 2), round(a.diversification_ratio, 2))
+    print(a.label, round(a.sharpe or 0, 2), round(a.diversification_ratio, 2), a.dsr.get("dsr"))
+print(result.dsr.verdict(), result.dsr.best.weights_dict(result.inputs.assets))
 ```
 
 ## Layout
@@ -242,6 +252,7 @@ src/efrontier/
   optimize/           analytic.py (closed form), qp.py (cvxpy), portfolios.py, sampling.py
   estimation.py       alignment, resampling, estimators, annualisation; frequency.py
   analytics.py        risk contributions, tail risk, in-sample history
+  dsr.py              deflated Sharpe ratio, its benchmark and the Max DSR search
   data/               yahoo, coingecko, binance, csv and manual (your data) sources; cache; currency
   assets.py           asset registry and references
   catalogue.py        shared catalogue: suggestion links, checks; catalogue.json holds the entries
@@ -274,7 +285,9 @@ GitHub Actions runs the offline tests on Python 3.10, 3.12 and 3.14, and the web
 
 - The frontier is only as good as its inputs. Historical means are noisy; prefer your own views,
   shrinkage and limits for decisions, and treat the chart as an estimate rather than a forecast.
-- History charts are in-sample: the weights were chosen with the same data.
+- History charts are in-sample: the weights were chosen with the same data. So is the deflated
+  Sharpe ratio, and it deflates only for the tries it knows about: set `analysis.dsr.trials` to
+  count the asset sets, windows and settings you tried before.
 - Yahoo Finance is unofficial and rate-limits heavy use; the cache (12 hours by default) keeps
   repeated runs light.
 - CoinGecko without a paid key gives 365 days, which shortens the common window of any set that

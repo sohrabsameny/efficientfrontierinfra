@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.4 (2026-12-15)
+
+The portfolio most likely to beat luck: the deflated Sharpe ratio.
+
+- **Max DSR.** Every run with price history scores the deflated Sharpe ratio (DSR; Bailey and
+  López de Prado, 2014) and marks the portfolio with the highest one: a ring in the maximum-Sharpe
+  colour on the frontier, a dashed line in the history charts, a row in the key-portfolio tables.
+  The DSR is the probability that a portfolio's true Sharpe ratio beats the best that N tries
+  without skill would show, allowing for skewness and fat tails.
+- **SR₀ from your own search.** By default SR₀, the best Sharpe ratio expected without skill, is
+  simulated: every asset's mean is removed, the returns are resampled 200 times and the same
+  constrained maximum-Sharpe search runs on each resample; SR₀ is the average best, shown with its
+  standard error and the implied number of independent trials. It can instead come from the
+  paper's formula with N = the number of assets, N = the effective number of assets (participation
+  ratio of the correlation eigenvalues, which deflates too little for larger universes) or your own
+  N, with V = 1/(T - 1) or your own V. The expected maximum of N normal variables is computed
+  exactly rather than with the paper's large-N closed form. Settings: `analysis.dsr`, *More
+  settings*, `--dsr-*` flags. The paper's worked example is reproduced in the tests (0.9004 for
+  N = 100, 0.9505 for N = 46).
+- **Search.** The best portfolio is searched among every mix within your limits (SLSQP with the
+  exact gradient of the DSR z-score, from several feasible starts), or among the frontier points
+  only. When expected returns come from EWMA or your views the best mix can sit inside the
+  frontier, and a note says so; with unlimited short selling the search falls back to the best
+  frontier point.
+- **Charts and tables.** A *Deflated Sharpe* tab and `dsr_*.png` chart the DSR and PSR(0) of every
+  frontier portfolio against the confidence level; hovering any frontier point or marked
+  portfolio shows its DSR; tables give the realised Sharpe ratio, skewness, kurtosis, PSR(0), DSR
+  and the years of data the DSR would need to reach the confidence level. The JSON report,
+  the CSV tables, the HTML report, the command line and the REST API (`chart=dsr`) carry the same.
+- **Project.** `src/efrontier/dsr.py`, `tests/test_dsr.py`; random feasible weights are now
+  available on their own (`optimize.sampling.random_weights`); 150 offline tests.
+
 ## v0.3 (2026-12-09)
 
 A shared catalogue of assets that every visitor can use.

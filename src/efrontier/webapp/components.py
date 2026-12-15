@@ -15,6 +15,7 @@ import yaml
 from efrontier import __version__
 from efrontier import catalogue as cat
 from efrontier.assets import AssetSpec
+from efrontier.dsr import probability
 from efrontier.errors import EfrontierError
 from efrontier.model import Portfolio
 from efrontier.optimize import portfolios as ports
@@ -26,6 +27,8 @@ from efrontier.plotting import (
     composition_plotly,
     correlation_plotly,
     drawdown_plotly,
+    dsr_plotly,
+    dsr_subtitle,
     frontier_plotly,
     growth_plotly,
     marked_lookup,
@@ -36,7 +39,8 @@ from efrontier.report import build_report, csv_tables, html_page, png_bytes
 
 from .state import num, pct
 
-TABS = ["Frontier", "Allocation", "Risk", "Correlation", "History", "Portfolios", "Assets", "Explore", "Downloads"]
+TABS = ["Frontier", "Deflated Sharpe", "Allocation", "Risk", "Correlation", "History", "Portfolios", "Assets", "Explore",
+        "Downloads"]
 PLOTLY_CONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]}
 PNG_LABELS = {
     "frontier": "Frontier chart",
@@ -44,6 +48,7 @@ PNG_LABELS = {
     "risk": "Risk contribution chart",
     "correlation": "Correlation chart",
     "history": "History chart",
+    "dsr": "Deflated Sharpe chart",
 }
 
 
@@ -87,6 +92,9 @@ def show_results(result: RunResult, prefix: str) -> None:
     with tab["Frontier"]:
         if tab["Frontier"].open:
             _frontier_tab(result, data, prefix, dark)
+    with tab["Deflated Sharpe"]:
+        if tab["Deflated Sharpe"].open:
+            _dsr_tab(result, data, dark)
     with tab["Allocation"]:
         if tab["Allocation"].open:
             st.caption("Weights of each frontier portfolio, from the GMV (left) to the highest-return end (right). "
@@ -135,6 +143,9 @@ def _summary(result: RunResult, data: ChartData) -> None:
         if f.tangency is not None and f.tangency.sharpe is not None:
             st.metric("Max Sharpe ratio", num(f.tangency.sharpe), border=True,
                       help=f"Expected return {pct(f.tangency.expected_return)}, volatility {pct(f.tangency.volatility)}")
+        if result.dsr is not None:
+            st.metric("Max DSR", probability(result.dsr.stats.dsr), border=True,
+                      help=f"{result.dsr.verdict()}. {result.dsr.benchmark.describe()}. Details on the Deflated Sharpe tab.")
         if f.max_return is not None:
             st.metric("Highest return", pct(f.max_return.expected_return), border=True,
                       help=f"Volatility {pct(f.max_return.volatility)}")
@@ -201,6 +212,10 @@ def portfolio_card(result: RunResult, portfolio: Portfolio, label: str, dark: bo
             st.metric("Effective N", num(a.effective_n), help="1 / sum of squared weights")
             if a.history:
                 st.metric("Max drawdown (in-sample)", pct(a.history.get("max_drawdown")))
+            if a.dsr:
+                st.metric("DSR (in-sample)", probability(a.dsr.get("dsr")),
+                          help="Deflated Sharpe ratio: probability that the true Sharpe ratio beats the best of N tries "
+                               f"without skill. PSR(0), before deflation: {probability(a.dsr.get('psr_0'))}")
         if a.within_constraints is False:
             st.warning("This portfolio breaks the limits of this run.", icon=":material/rule:")
         st.plotly_chart(composition_plotly(portfolio, result.inputs, dark=dark), theme=None, config=PLOTLY_CONFIG,
@@ -221,6 +236,65 @@ def portfolio_card(result: RunResult, portfolio: Portfolio, label: str, dark: bo
 # --------------------------------------------------------------------------- other tabs
 
 
+def _dsr_tab(result: RunResult, data: ChartData, dark: bool) -> None:
+    d = result.dsr
+    if d is None:
+        st.info(f"No deflated Sharpe ratio for this run: {result.dsr_note or 'it is switched off'}.",
+                icon=":material/info:")
+        return
+    b, s = d.benchmark, d.stats
+    st.caption("The deflated Sharpe ratio (DSR) is the probability that a portfolio's true Sharpe ratio beats SR₀, "
+               "the best that the same search would show without skill, allowing for skewness and fat tails (Bailey and "
+               "López de Prado, 2014). It scores the realised returns of the estimation window, so it is in-sample. "
+               "Settings: More settings, Deflated Sharpe ratio.")
+    with st.container(horizontal=True):
+        st.metric("Max DSR", probability(s.dsr), border=True,
+                  help="Highest deflated Sharpe ratio among the portfolios searched")
+        st.metric("PSR(0)", probability(s.psr0), border=True,
+                  help="Before deflation: probability that its true Sharpe ratio is above zero")
+        trials_help = {
+            "simulated": "Implied by the simulated SR₀: the number of independent tries without skill whose best "
+                         "would show the same Sharpe ratio on average",
+            "assets": "The number of assets",
+            "effective assets": "Effective number of independent assets, from their return correlations",
+        }.get(b.trials_from, f"Your setting; the effective number of assets is {b.effective_assets:.1f}")
+        st.metric("Implied N" if b.trials_from == "simulated" else "Trials N", f"{b.trials:.1f}", border=True,
+                  help=trials_help)
+        sr0_help = "Sharpe ratio that the best of N tries without skill would show on average"
+        if b.trials_from == "simulated":
+            sr0_help = (f"Average best Sharpe ratio of your search on {b.simulations} resamples of the returns with "
+                        f"every mean removed (standard error {num(b.sr0_se_annual)})")
+        st.metric("SR₀ a year", num(b.sr0_annual), border=True, help=sr0_help)
+        st.metric("Realised Sharpe a year", num(s.sharpe_annual), border=True,
+                  help=f"Skewness {s.skewness:.2f}, kurtosis {s.kurtosis:.1f} (3 for a normal distribution)")
+    if d.passes:
+        st.success(d.verdict() + ".", icon=":material/verified:")
+    else:
+        st.info(d.verdict() + ".", icon=":material/query_stats:")
+    for note in d.notes:
+        st.info(note, icon=":material/info:")
+    st.plotly_chart(dsr_plotly(data, height=440, dark=dark), theme=None, config=PLOTLY_CONFIG,
+                    alt="Deflated Sharpe ratio and PSR(0) of each frontier portfolio")
+    st.caption(dsr_subtitle(data) + ". Hover the line for each frontier portfolio.")
+    frame = pd.DataFrame([a.row() for a in result.analytics()])
+    frame["years_needed"] = [("never" if pd.isna(v) else f"{v:,.1f}") for v in frame["years_needed"]]
+    cols = ["portfolio", "realised_sharpe", "skewness", "kurtosis", "psr_0", "dsr", "years_needed"]
+    pc = st.column_config.NumberColumn
+    st.dataframe(_pct_cols(frame[[c for c in cols if c in frame.columns]], ["psr_0", "dsr"]), hide_index=True, column_config={
+        "portfolio": st.column_config.TextColumn("Portfolio", pinned=True),
+        "realised_sharpe": pc("Realised Sharpe", format="%.2f", help="A year, in-sample"),
+        "skewness": pc("Skewness", format="%.2f"),
+        "kurtosis": pc("Kurtosis", format="%.1f", help="3 for a normal distribution"),
+        "psr_0": _pct_column("PSR(0)", "Probability that the true Sharpe ratio is above zero"),
+        "dsr": _pct_column("DSR", "Deflated Sharpe ratio"),
+        "years_needed": st.column_config.TextColumn(
+            f"Years for {b.confidence:.0%}",
+            help="Years of data after which the DSR would reach the confidence level at the same Sharpe ratio, skewness "
+                 "and kurtosis; never when the realised Sharpe ratio is not positive enough for more data to help"),
+    }, alt="Deflated Sharpe ratio of the key portfolios")
+    portfolio_card(result, d.best, d.best.label or "Max DSR", dark)
+
+
 def _history_tab(data: ChartData, dark: bool) -> None:
     if data.returns is None:
         st.info("No price history: this run used direct inputs.", icon=":material/info:")
@@ -237,11 +311,11 @@ def _portfolios_tab(result: RunResult) -> None:
     rows = [a.row() for a in result.analytics()]
     frame = pd.DataFrame(rows)
     base = ["portfolio", "expected_return", "volatility", "sharpe", "var_95_1y", "es_95_1y", "diversification_ratio",
-            "effective_n", "realised_cagr", "max_drawdown", "sortino", "calmar", "within_constraints"]
+            "effective_n", "realised_cagr", "max_drawdown", "sortino", "calmar", "dsr", "within_constraints"]
     cols = [c for c in base if c in frame.columns and not frame[c].isna().all()]
     pc = st.column_config.NumberColumn
     shown = _pct_cols(frame[cols], ["expected_return", "volatility", "var_95_1y", "es_95_1y", "realised_cagr",
-                                    "max_drawdown"])
+                                    "max_drawdown", "dsr"])
     st.dataframe(shown, hide_index=True, column_config={
         "portfolio": st.column_config.TextColumn("Portfolio", pinned=True),
         "expected_return": _pct_column("Return"),
@@ -255,6 +329,7 @@ def _portfolios_tab(result: RunResult) -> None:
         "max_drawdown": _pct_column("Max drawdown", "In-sample"),
         "sortino": pc("Sortino", format="%.2f", help="In-sample"),
         "calmar": pc("Calmar", format="%.2f", help="In-sample"),
+        "dsr": _pct_column("DSR", "Deflated Sharpe ratio, in-sample (see the Deflated Sharpe tab)"),
         "within_constraints": st.column_config.CheckboxColumn("Within limits"),
     }, alt="Key portfolios and their risk measures")
     with st.expander("Weights and risk contributions", icon=":material/table:"):
@@ -392,7 +467,7 @@ def _downloads_tab(result: RunResult, prefix: str) -> None:
     st.markdown("Static charts (PNG)")
     with st.container(horizontal=True):
         for chart, label in PNG_LABELS.items():
-            if chart == "history" and result.returns is None:
+            if (chart == "history" and result.returns is None) or (chart == "dsr" and result.dsr is None):
                 continue
             st.download_button(label, data=lambda c=chart: png_bytes(result, c) or b"",
                                file_name=f"{base}_{chart}_{tag}.png", mime="image/png", on_click="ignore",

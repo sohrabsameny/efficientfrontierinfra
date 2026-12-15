@@ -25,6 +25,8 @@ from .config import LLMConfig, RunConfig
 from .data import CurrencyConverter, DataSource, PriceCache, default_sources
 from .data.base import normalise_prices
 from .data.manual import MAX_ROWS, ManualSource, ManualStore, MemoryManualStore, ParsedSeries, parse_series, read_table
+from .dsr import DSRResult, DSRSettings
+from .dsr import compute as compute_dsr
 from .errors import EfrontierError, InputError, UnconfirmedAssetError, UnknownAssetError
 from .estimation import EstimationResult, EstimationSettings, estimate_inputs
 from .llm.providers import LLMProvider, make_provider
@@ -280,6 +282,8 @@ class RunResult:
     warnings: list[str]
     references: dict[str, Reference] = field(default_factory=dict)
     customs: dict[str, Portfolio] = field(default_factory=dict)
+    dsr: DSRResult | None = None
+    dsr_note: str | None = None  # why there is no deflated Sharpe ratio, when there is none
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
     outputs: dict[str, Path] = field(default_factory=dict)
     version: str = __version__
@@ -299,11 +303,13 @@ class RunResult:
         return key
 
     def key_portfolios(self) -> dict[str, Portfolio]:
-        """GMV, maximum Sharpe, highest return, reference and custom portfolios, by label."""
+        """GMV, maximum Sharpe, maximum DSR, highest return, reference and custom portfolios, by label."""
         f = self.frontier
         out = {"Min variance (GMV)": f.gmv}
         if f.tangency is not None:
             out["Max Sharpe"] = f.tangency
+        if self.dsr is not None:
+            out[self.dsr.best.label or "Max DSR"] = self.dsr.best
         if f.max_return is not None:
             out["Highest return"] = f.max_return
         for ref in self.references.values():
@@ -315,7 +321,7 @@ class RunResult:
     def analyse(self, portfolio: Portfolio, label: str | None = None) -> PortfolioAnalytics:
         return analyse(
             portfolio, self.inputs, label=label, constraints=self.frontier.constraints, returns=self.returns,
-            periods_per_year=self.periods_per_year, rf=self.frontier.risk_free_rate,
+            periods_per_year=self.periods_per_year, rf=self.frontier.risk_free_rate, dsr=self.dsr,
         )
 
     def analytics(self) -> list[PortfolioAnalytics]:
@@ -624,6 +630,9 @@ def run(
         name: build_custom(name, weights, inputs, key_of, config.risk_free_rate, config.analysis.normalise_custom)
         for name, weights in config.analysis.custom_portfolios.items()
     }
+    dsr, dsr_note = _deflated_sharpe(config, inputs, frontier, estimation, progress)
+    if dsr is None and dsr_note and config.analysis.dsr.enabled and estimation is not None:
+        warnings.append(f"deflated Sharpe ratio skipped: {dsr_note}")
     result = RunResult(
         config=config,
         assets=assets,
@@ -636,6 +645,8 @@ def run(
         warnings=_dedupe(warnings),
         references=references,
         customs=customs,
+        dsr=dsr,
+        dsr_note=dsr_note,
     )
     if write_outputs:
         from .report import write_outputs as _write
@@ -644,6 +655,26 @@ def run(
         result.outputs = _write(result, target, timestamped=config.output.timestamped)
         progress(f"outputs written to {next(iter(result.outputs.values())).parent}")
     return result
+
+
+def _deflated_sharpe(config: RunConfig, inputs: MarketInputs, frontier: FrontierResult,
+                     estimation: EstimationResult | None, progress: Progress) -> tuple[DSRResult | None, str | None]:
+    """The maximum-DSR portfolio, or None with the reason."""
+    c = config.analysis.dsr
+    if not c.enabled:
+        return None, "switched off in the settings"
+    if estimation is None:
+        return None, "it needs price history (returns over time); direct inputs have none"
+    if not frontier.efficient:
+        return None, "the frontier has no efficient portfolios"
+    progress("scoring the deflated Sharpe ratio ...")
+    try:
+        settings = DSRSettings(sr0_from=c.sr0_from, trials=c.trials, trials_variance=c.trials_variance,
+                               confidence=c.confidence, search=c.search, simulations=c.simulations)
+        return compute_dsr(estimation.returns, inputs, frontier, estimation.periods_per_year,
+                           config.risk_free_rate, settings), None
+    except EfrontierError as exc:
+        return None, str(exc)
 
 
 def build_custom(

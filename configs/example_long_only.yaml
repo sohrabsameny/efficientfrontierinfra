@@ -1,4 +1,4 @@
-# efrontier v0.2: a diversified long-only portfolio from market data
+# efrontier v0.4: a diversified long-only portfolio from market data
 name: long_only_mix
 assets:
   - SPY              # US equities (built-in registry key)
@@ -25,6 +25,11 @@ constraints:
 frontier:
   points: 100
   compare_unconstrained: true
+analysis:
+  dsr:                       # deflated Sharpe ratio (Bailey and López de Prado, 2014)
+    sr0_from: simulated      # your search on no-skill resamples; or assets, effective_assets
+    trials: null             # or count every configuration you tried (overrides sr0_from)
+    confidence: 0.95
 plot:
   random_portfolios: 2000
 data:

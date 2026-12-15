@@ -87,6 +87,30 @@ class PlotConfig(_Strict):
 ReferenceName = Literal["equal_weight", "inverse_volatility", "risk_parity", "max_diversification"]
 
 
+class DSRConfig(_Strict):
+    """Deflated Sharpe ratio (Bailey and López de Prado, 2014); needs price history."""
+
+    enabled: bool = True
+    sr0_from: Literal["simulated", "assets", "effective_assets"] = Field(
+        default="simulated",
+        description="SR0, the best Sharpe ratio expected without skill: simulated (your search on no-skill "
+                    "resamples), assets (N = number of assets) or effective_assets (N from the correlation eigenvalues)",
+    )
+    trials: float | None = Field(
+        default=None, ge=1, description="Your own number of independent trials N; overrides sr0_from"
+    )
+    trials_variance: float | None = Field(
+        default=None, gt=0,
+        description="Annualised variance of the Sharpe ratios across your trials, used when SR0 comes from an N; "
+                    "null uses 1/(T-1) per period",
+    )
+    simulations: int = Field(default=200, ge=20, le=5000, description="No-skill resamples for a simulated SR0")
+    confidence: float = Field(default=0.95, gt=0.5, lt=1)
+    search: Literal["all", "frontier"] = Field(
+        default="all", description="all: every portfolio within your limits; frontier: frontier points only"
+    )
+
+
 class AnalysisConfig(_Strict):
     reference_portfolios: list[ReferenceName] = Field(
         default_factory=lambda: ["equal_weight", "inverse_volatility", "risk_parity", "max_diversification"],
@@ -96,6 +120,7 @@ class AnalysisConfig(_Strict):
         default_factory=dict, description="Your own portfolios: name -> {asset: weight}"
     )
     normalise_custom: bool = Field(default=True, description="Rescale custom weights that do not sum to 1")
+    dsr: DSRConfig = Field(default_factory=DSRConfig, description="The portfolio with the highest deflated Sharpe ratio")
 
 
 class LLMConfig(_Strict):

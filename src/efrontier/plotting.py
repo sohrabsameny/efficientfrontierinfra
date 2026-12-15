@@ -3,9 +3,11 @@
 Views of a run:
 
 * the frontier in (volatility, expected return) space, with the assets, the GMV and tangency
-  portfolios, reference allocations (equal weight, inverse volatility, risk parity, maximum
+  portfolios, the portfolio with the highest deflated Sharpe ratio (a ring in the tangency's
+  colour), reference allocations (equal weight, inverse volatility, risk parity, maximum
   diversification), your own portfolios, the capital market line and a cloud of random feasible
   portfolios (optionally coloured by Sharpe ratio);
+* the deflated Sharpe ratio and PSR(0) of each frontier portfolio, against the confidence level;
 * the weights and the risk contributions along the efficient branch;
 * the correlation matrix as a heatmap (diverging blue to red through grey);
 * growth of 1 and drawdowns of the key portfolios over the estimation window (in-sample);
@@ -21,14 +23,18 @@ from __future__ import annotations
 import html
 import json
 from dataclasses import dataclass, field
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 import pandas as pd
 
 from . import __version__
 from .analytics import drawdowns, growth, portfolio_returns, risk_contributions
+from .dsr import probability
 from .model import FrontierResult, MarketInputs, Portfolio
+
+if TYPE_CHECKING:
+    from .dsr import DSRResult, DSRStats
 
 # Palette (light, dark). Categorical slots in fixed order; never cycled.
 SLOTS_LIGHT = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
@@ -50,19 +56,28 @@ DARK = {
 MAX_SLOTS = 8
 FONT = "system-ui, -apple-system, Segoe UI, sans-serif"
 
-# Every kind of marked portfolio keeps one colour slot and one marker shape in all charts.
+# Every kind of marked portfolio keeps one colour slot and one marker shape in all charts. The
+# maximum-DSR portfolio shares the tangency's slot (it is the tangency's deflated counterpart and
+# usually sits next to it) and differs by shape (a ring) and line style (dashed): a ninth hue would
+# break the palette's colour-blind separation.
 ROLE_SLOT = {
-    "gmv": 0, "tangency": 1, "max_return": 2, "equal_weight": 3, "inverse_volatility": 4,
+    "gmv": 0, "tangency": 1, "max_dsr": 1, "max_return": 2, "equal_weight": 3, "inverse_volatility": 4,
     "risk_parity": 5, "max_diversification": 6, "custom": 7,
 }
 ROLE_SYMBOL = {  # (plotly, matplotlib)
-    "gmv": ("diamond", "D"), "tangency": ("star", "*"), "max_return": ("triangle-down", "v"),
-    "equal_weight": ("square-open", "s"), "inverse_volatility": ("triangle-up-open", "^"),
-    "risk_parity": ("hexagon-open", "h"), "max_diversification": ("pentagon-open", "p"), "custom": ("x", "X"),
-    "selected": ("circle-open", "o"),
+    "gmv": ("diamond", "D"), "tangency": ("star", "*"), "max_dsr": ("circle-open", "o"),
+    "max_return": ("triangle-down", "v"), "equal_weight": ("square-open", "s"),
+    "inverse_volatility": ("triangle-up-open", "^"), "risk_parity": ("hexagon-open", "h"),
+    "max_diversification": ("pentagon-open", "p"), "custom": ("x", "X"), "selected": ("circle-open", "o"),
 }
 # Reference allocations are plotted as outlines, so markers that sit close together stay visible.
-HOLLOW = {"equal_weight", "inverse_volatility", "risk_parity", "max_diversification", "selected"}
+HOLLOW = {"equal_weight", "inverse_volatility", "risk_parity", "max_diversification", "selected", "max_dsr"}
+# Marker sizes (plotly px, matplotlib points^2) where the default does not fit.
+PLOTLY_SIZE = {"tangency": 18, "gmv": 13, "selected": 22, "max_dsr": 26}
+PNG_SIZE = {"tangency": 200, "gmv": 70, "selected": 160, "max_dsr": 340}
+# Roles whose direct label is always shown, and line styles in the history charts.
+REQUIRED_LABEL = {"gmv", "tangency", "selected", "max_dsr"}
+BOLD_LINE = {"gmv", "tangency", "custom", "selected", "max_dsr"}
 CUSTOM_DASHES = ["solid", "dash", "dot", "dashdot", "longdash"]
 
 
@@ -73,6 +88,8 @@ class Marked:
     portfolio: Portfolio
     note: str = ""
     aliases: list[str] = field(default_factory=list)  # other portfolios with the same weights
+    short_text: str | None = None  # direct label, when it differs from the label
+    alias_shorts: list[str] = field(default_factory=list)  # direct labels of the aliases
 
     @property
     def name(self) -> str:
@@ -81,10 +98,10 @@ class Marked:
 
     def short(self) -> str:
         """Direct label on the frontier chart."""
-        head = "GMV" if self.role == "gmv" else self.label
-        if self.role == "tangency" and self.portfolio.sharpe is not None:
+        head = self.short_text or ("GMV" if self.role == "gmv" else self.label)
+        if self.role == "tangency" and self.portfolio.sharpe is not None and not self.short_text:
             head = f"Max Sharpe {self.portfolio.sharpe:.2f}"
-        return " = ".join([head, *self.aliases])
+        return " = ".join([head, *self.alias_shorts])
 
     def colour(self, dark: bool = False) -> str:
         if self.role == "selected":
@@ -118,6 +135,7 @@ class ChartData:
     show_reference: bool = True
     show_custom: bool = True
     log_growth: bool = True
+    dsr: DSRResult | None = None
 
 
 def chart_data(result, selected: Portfolio | None = None) -> ChartData:
@@ -161,6 +179,7 @@ def chart_data(result, selected: Portfolio | None = None) -> ChartData:
         show_reference=cfg.plot.show_reference,
         show_custom=cfg.plot.show_custom,
         log_growth=cfg.plot.log_growth,
+        dsr=result.dsr,
     )
 
 
@@ -197,9 +216,11 @@ def merge_coincident(marked: Sequence[Marked], tol: float = 1e-6) -> list[Marked
                     target = o
                     break
         if target is None:
-            out.append(Marked(m.role, m.label, m.portfolio, m.note, list(m.aliases)))
+            out.append(Marked(m.role, m.label, m.portfolio, m.note, list(m.aliases), m.short_text,
+                              list(m.alias_shorts)))
         else:
             target.aliases.append(m.label)
+            target.alias_shorts.append(m.short_text or m.label)
     return out
 
 
@@ -208,6 +229,9 @@ def marked_portfolios(data: ChartData, include_max_return: bool = False, merge: 
     out = [Marked("gmv", "Min variance (GMV)", f.gmv)]
     if f.tangency is not None:
         out.append(Marked("tangency", "Max Sharpe", f.tangency))
+    if data.dsr is not None:
+        best = data.dsr.best
+        out.append(Marked("max_dsr", best.label or "Max DSR", best, short_text=f"Max DSR {probability(data.dsr.stats.dsr)}"))
     if include_max_return and f.max_return is not None:
         out.append(Marked("max_return", "Highest return", f.max_return))
     if data.show_reference:
@@ -266,6 +290,33 @@ def history_frames(data: ChartData) -> tuple[pd.DataFrame, pd.DataFrame, list[Ma
     rets = data.returns[list(data.inputs.assets)]
     g = pd.DataFrame({m.name: growth(portfolio_returns(m.portfolio.weights, rets)) for m in marked})
     return g, g.apply(drawdowns), marked
+
+
+def dsr_marks(data: ChartData) -> list[tuple[Marked, DSRStats]]:
+    """Max Sharpe and Max DSR with their scores, for the DSR chart (empty without a DSR)."""
+    if data.dsr is None:
+        return []
+    out = []
+    if data.frontier.tangency is not None:
+        out.append((Marked("tangency", "Max Sharpe", data.frontier.tangency, short_text="Max Sharpe"),
+                    data.dsr.evaluate(data.frontier.tangency.weights)))
+    best = data.dsr.best
+    out.append((Marked("max_dsr", best.label or "Max DSR", best, short_text=f"Max DSR {probability(data.dsr.stats.dsr)}"),
+                data.dsr.stats))
+    return out
+
+
+def dsr_subtitle(data: ChartData) -> str:
+    """What the DSR chart compares against, in one line."""
+    d = data.dsr
+    if d is None:
+        return ""
+    b = d.benchmark
+    if b.trials_from == "simulated":
+        return f"{b.trials_text()} · {b.sr0_text()} · {b.observations:,} returns · PSR(0) has no deflation"
+    v = ("V = 1/(T-1)" if b.variance_from == "no skill"
+         else f"V = {b.variance * b.periods_per_year:.3g} a year (your setting)")
+    return f"{b.trials_text()} · {v} · {b.sr0_text()} · {b.observations:,} returns · PSR(0) has no deflation"
 
 
 def _points(ps: Sequence[Portfolio]) -> tuple[np.ndarray, np.ndarray]:
@@ -442,6 +493,15 @@ def _place_labels(ax, items, theme: dict, obstacles=(), fontsize: float = 9) -> 
         )
 
 
+def _tidy_legend(leg, max_size: float = 140.0) -> None:
+    """Opaque legend handles, with large markers (rings, stars) shrunk to a common size."""
+    for h in leg.legend_handles:
+        h.set_alpha(1.0)
+        sizes = h.get_sizes() if hasattr(h, "get_sizes") else ()
+        if len(sizes) and float(sizes[0]) > max_size:
+            h.set_sizes([max_size])
+
+
 def _figure_titles(fig, data: ChartData, theme: dict, title: str | None = None, subtitle: str | None = None, top: float = 0.965) -> None:
     fig.text(0.08, top, title or data.title, fontsize=14, color=theme["ink"], ha="left", va="top", fontweight="bold")
     sub = data.subtitle if subtitle is None else subtitle
@@ -497,14 +557,14 @@ def frontier_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> N
         obstacles += [(v, m, 4.5) for v, m in zip(data.inputs.vol, data.inputs.mu)]
     for m in marked_portfolios(data):
         p = m.portfolio
-        size = {"tangency": 200, "gmv": 70, "selected": 160}.get(m.role, 80)
+        size = PNG_SIZE.get(m.role, 80)
         if m.role in HOLLOW:
             kwargs = {"facecolors": "none", "edgecolors": m.colour(dark), "linewidths": 2.0}
         else:
             kwargs = {"color": m.colour(dark), "edgecolors": t["surface"], "linewidths": 1.4}
         ax.scatter([p.volatility], [p.expected_return], s=size, marker=ROLE_SYMBOL[m.role][1], zorder=6,
                    label=m.name, **kwargs)
-        required = m.role in ("gmv", "tangency", "selected")
+        required = m.role in REQUIRED_LABEL
         labels.append((p.volatility, p.expected_return, m.short(), "left" if m.role in ("gmv", "tangency") else "right", required))
         obstacles.append((p.volatility, p.expected_return, np.sqrt(size) / 2 + 1))
     (x0, x1), (y0, y1) = box
@@ -519,8 +579,7 @@ def frontier_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> N
     _place_labels(ax, labels, t, obstacles)
     leg = ax.legend(loc="upper left", bbox_to_anchor=(0.0, -0.1), ncol=3, frameon=False, fontsize=8.5,
                     labelcolor=t["ink2"], columnspacing=1.6, handlelength=2.4)
-    for h in leg.legend_handles:
-        h.set_alpha(1.0)
+    _tidy_legend(leg)
     _figure_titles(fig, data, t)
     fig.savefig(path, facecolor=t["surface"], format="png")
 
@@ -635,7 +694,9 @@ def history_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> bo
         if m.role == "custom":
             style = ["-", "--", ":", "-."][custom_i % 4]
             custom_i += 1
-        lw = 2.2 if m.role in ("gmv", "tangency", "custom", "selected") else 1.5
+        if m.role == "max_dsr":
+            style = "--"
+        lw = 2.2 if m.role in BOLD_LINE else 1.5
         ax1.plot(g.index, g[m.name], color=m.colour(dark), linewidth=lw, linestyle=style, label=m.name)
         ax2.plot(dd.index, dd[m.name], color=m.colour(dark), linewidth=1.3, linestyle=style)
     if data.log_growth:
@@ -656,6 +717,53 @@ def history_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> bo
              fontweight="bold")
     fig.text(0.08, 0.925, "Fixed weights rebalanced every period. In-sample: the weights were chosen with this data, "
              "so the paths flatter them.", fontsize=8.5, color=t["ink2"], ha="left", va="top")
+    fig.savefig(path, facecolor=t["surface"], format="png")
+    return True
+
+
+def dsr_png(data: ChartData, path, dark: bool = False, dpi: int = 160) -> bool:
+    """Deflated Sharpe ratio and PSR(0) along the efficient frontier. Returns False without a DSR."""
+    from matplotlib.figure import Figure
+
+    d = data.dsr
+    if d is None or not data.frontier.efficient:
+        return False
+    t = DARK if dark else LIGHT
+    fig = Figure(figsize=(10, 5.6), dpi=dpi, facecolor=t["surface"])
+    ax = fig.add_axes((0.08, 0.2, 0.8, 0.58))
+    _style_axes(ax, t)
+    x = np.array([p.volatility for p in data.frontier.efficient])
+    conf = d.benchmark.confidence
+    marks = dsr_marks(data)
+    xs = np.concatenate([x, [m.portfolio.volatility for m, _ in marks]])
+    x0, x1 = float(xs.min()), float(xs.max())
+    pad = (x1 - x0) * 0.04 or 0.01
+    ax.plot([x0 - pad, x1 + pad], [conf, conf], color=t["ink2"], linewidth=1.0, linestyle=(0, (1, 2)), zorder=1,
+            label=f"{conf:.0%} confidence")
+    ax.plot(x, [s.psr0 for s in d.frontier], color=t["other"], linewidth=1.6, linestyle=(0, (5, 3)), zorder=2,
+            label="PSR(0), no deflation")
+    ax.plot(x, [s.dsr for s in d.frontier], color=t["series1"], linewidth=2.2, zorder=3, label="Deflated Sharpe ratio")
+    items, obstacles = [], [(xv, yv, 1.6) for xv, yv in zip(x, [s.dsr for s in d.frontier])]
+    for m, st_ in marks:
+        size = PNG_SIZE.get(m.role, 80)
+        if m.role in HOLLOW:
+            kw = {"facecolors": "none", "edgecolors": m.colour(dark), "linewidths": 2.0}
+        else:
+            kw = {"color": m.colour(dark), "edgecolors": t["surface"], "linewidths": 1.4}
+        ax.scatter([m.portfolio.volatility], [st_.dsr], s=size, marker=ROLE_SYMBOL[m.role][1], zorder=6, label=m.label, **kw)
+        items.append((m.portfolio.volatility, st_.dsr, m.short(), "right" if m.role == "max_dsr" else "left", True))
+        obstacles.append((m.portfolio.volatility, st_.dsr, np.sqrt(size) / 2 + 1))
+    ax.set_xlim(x0 - pad, x1 + pad)
+    ax.set_ylim(0.0, 1.04)
+    ax.xaxis.set_major_formatter(_pct_formatter())
+    ax.yaxis.set_major_formatter(_pct_formatter())
+    ax.set_xlabel("Volatility (annualised standard deviation)", fontsize=10)
+    ax.set_ylabel("Probability (in-sample)", fontsize=10)
+    _place_labels(ax, items, t, obstacles)
+    _tidy_legend(ax.legend(loc="upper left", bbox_to_anchor=(0.0, -0.13), ncol=5, frameon=False, fontsize=8.5,
+                           labelcolor=t["ink2"], columnspacing=1.6, handlelength=2.4))
+    _figure_titles(fig, data, t, title="Deflated Sharpe ratio along the frontier",
+                   subtitle=d.verdict() + " · " + dsr_subtitle(data), top=0.965)
     fig.savefig(path, facecolor=t["surface"], format="png")
     return True
 
@@ -712,10 +820,27 @@ def _top_weights(p: Portfolio, assets: Sequence[str], k: int = 6) -> str:
     return "<br>".join(rows)
 
 
-def _hover(p: Portfolio, assets: Sequence[str], title: str) -> str:
+def _hover(p: Portfolio, assets: Sequence[str], title: str, extra: str = "") -> str:
     s = f"Sharpe {p.sharpe:.2f}<br>" if p.sharpe is not None else ""
-    return (f"<b>{_esc(title)}</b><br>Return {p.expected_return:.2%}<br>Volatility {p.volatility:.2%}<br>{s}"
+    return (f"<b>{_esc(title)}</b><br>Return {p.expected_return:.2%}<br>Volatility {p.volatility:.2%}<br>{s}{extra}"
             f"<br>{_top_weights(p, assets)}")
+
+
+def _dsr_hover(stats: DSRStats | None, full: bool = True) -> str:
+    """Hover lines with a portfolio's deflated Sharpe ratio (realised, over the estimation window)."""
+    if stats is None or not np.isfinite(stats.dsr):
+        return ""
+    head = f"DSR {probability(stats.dsr)} · PSR(0) {probability(stats.psr0)}<br>"
+    if not full:
+        return head
+    return (head + f"Realised Sharpe {stats.sharpe_annual:.2f} a year<br>"
+            f"Skewness {stats.skewness:.2f} · kurtosis {stats.kurtosis:.1f}<br>")
+
+
+def _stats_of(data: ChartData, m: Marked) -> DSRStats | None:
+    if data.dsr is None:
+        return None
+    return data.dsr.stats if m.role == "max_dsr" else data.dsr.evaluate(m.portfolio.weights)
 
 
 def _layout(fig, t: dict, height: int, x_title: str, y_title: str, x_fmt: str | None = ".0%", y_fmt: str | None = ".0%", **extra):
@@ -785,7 +910,8 @@ def frontier_plotly(data: ChartData, height: int = 560, dark: bool = False, sele
         line=dict(color=t["series1"], width=2.2),
         marker=dict(size=7, color=t["series1"], opacity=0.0),
         customdata=list(range(len(f.efficient))),
-        text=[_hover(p, f.assets, "Efficient portfolio") for p in f.efficient],
+        text=[_hover(p, f.assets, "Efficient portfolio", _dsr_hover(s, full=False))
+              for p, s in zip(f.efficient, data.dsr.frontier if data.dsr is not None else [None] * len(f.efficient))],
         hovertemplate="%{text}<extra></extra>", meta={"role": "series1", "frontier": True},
     ))
     cml = _cml_segment(f, box) if data.show_cml else None
@@ -795,12 +921,12 @@ def frontier_plotly(data: ChartData, height: int = 560, dark: bool = False, sele
             hoverinfo="skip", meta={"role": "ink2"},
         ))
     marked = marked_portfolios(data)
-    sizes = [{"tangency": 18, "gmv": 13, "selected": 22}.get(m.role, 12) for m in marked]
+    sizes = [PLOTLY_SIZE.get(m.role, 12) for m in marked]
     items = []  # (x, y, text, side, required, marker px)
     if data.show_assets:
         items += [(v, mu, a, "right", True, 10) for a, v, mu in zip(data.inputs.assets, data.inputs.vol, data.inputs.mu)]
     items += [(m.portfolio.volatility, m.portfolio.expected_return, m.short(),
-               "left" if m.role in ("gmv", "tangency") else "right", m.role in ("gmv", "tangency", "selected"), sz)
+               "left" if m.role in ("gmv", "tangency") else "right", m.role in REQUIRED_LABEL, sz)
               for m, sz in zip(marked, sizes)]
     (bx0, bx1), (by0, by1) = box
     folded = _fold_near(items, lambda a, b: ((a - bx0) / ((bx1 - bx0) or 1) * 860, (b - by0) / ((by1 - by0) or 1) * 430), 12)
@@ -825,14 +951,14 @@ def frontier_plotly(data: ChartData, height: int = 560, dark: bool = False, sele
         p = m.portfolio
         marker = dict(symbol=ROLE_SYMBOL[m.role][0], size=size, color=m.colour(dark))
         if m.role in HOLLOW:
-            marker["line"] = dict(width=2.5 if m.role == "selected" else 2)
+            marker["line"] = dict(width=2.5 if m.role in ("selected", "max_dsr") else 2)
         else:
             marker["line"] = dict(color=t["surface"], width=1.5)
         fig.add_trace(go.Scatter(
             x=[p.volatility], y=[p.expected_return], mode="markers+text", name=_esc(m.name),
             text=[_esc(item[2]) if pos else ""], textposition=pos or "middle right",
             textfont=dict(color=t["ink"], size=12), marker=marker,
-            customdata=[_hover(p, f.assets, m.name)],
+            customdata=[_hover(p, f.assets, m.name, _dsr_hover(_stats_of(data, m)))],
             hovertemplate="%{customdata}<extra></extra>", meta={"role": m.colour_role(), "ring": m.role in HOLLOW},
         ))
     if selectable:
@@ -1020,11 +1146,11 @@ def growth_plotly(data: ChartData, height: int = 440, include_assets: bool = Fal
                                      legendgroup="assets", showlegend=False))
     dash_i = 0
     for m in marked:
-        dash = "solid"
+        dash = "dash" if m.role == "max_dsr" else "solid"
         if m.role == "custom":
             dash = CUSTOM_DASHES[dash_i % len(CUSTOM_DASHES)]
             dash_i += 1
-        width = 2.4 if m.role in ("gmv", "tangency", "custom", "selected") else 1.6
+        width = 2.4 if m.role in BOLD_LINE else 1.6
         fig.add_trace(go.Scatter(
             x=g.index, y=g[m.name], mode="lines", name=_esc(m.name), line=dict(color=m.colour(dark), width=width, dash=dash),
             hovertemplate=f"{_esc(m.name)} %{{y:.3f}}<extra></extra>", meta={"role": m.colour_role()},
@@ -1052,7 +1178,7 @@ def drawdown_plotly(data: ChartData, height: int = 300, dark: bool = False):
     fig = go.Figure()
     dash_i = 0
     for m in marked:
-        dash = "solid"
+        dash = "dash" if m.role == "max_dsr" else "solid"
         if m.role == "custom":
             dash = CUSTOM_DASHES[dash_i % len(CUSTOM_DASHES)]
             dash_i += 1
@@ -1061,6 +1187,53 @@ def drawdown_plotly(data: ChartData, height: int = 300, dark: bool = False):
             hovertemplate=f"{_esc(m.name)} %{{y:.1%}}<extra></extra>", meta={"role": m.colour_role()},
         ))
     _layout(fig, t, height, "", "Drawdown", None, ".0%", hovermode="x unified")
+    return fig
+
+
+def dsr_plotly(data: ChartData, height: int = 420, dark: bool = False):
+    """Deflated Sharpe ratio and PSR(0) of each frontier portfolio, with Max Sharpe and Max DSR marked."""
+    import plotly.graph_objects as go
+
+    d = data.dsr
+    if d is None or not data.frontier.efficient:
+        return None
+    t = DARK if dark else LIGHT
+    f = data.frontier
+    x = [p.volatility for p in f.efficient]
+    conf = d.benchmark.confidence
+    marks = dsr_marks(data)
+    xs = x + [m.portfolio.volatility for m, _ in marks]
+    x0, x1 = min(xs), max(xs)
+    pad = (x1 - x0) * 0.04 or 0.01
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=[x0 - pad, x1 + pad], y=[conf, conf], mode="lines", name=f"{conf:.0%} confidence",
+        line=dict(color=t["ink2"], width=1, dash="dot"), hoverinfo="skip", meta={"role": "ink2"},
+    ))
+    fig.add_trace(go.Scatter(
+        x=x, y=[s.psr0 for s in d.frontier], mode="lines", name="PSR(0), no deflation",
+        line=dict(color=t["other"], width=1.6, dash="dash"), hoverinfo="skip", meta={"role": "other"},
+    ))
+    fig.add_trace(go.Scatter(
+        x=x, y=[s.dsr for s in d.frontier], mode="lines+markers", name="Deflated Sharpe ratio",
+        line=dict(color=t["series1"], width=2.2), marker=dict(size=7, color=t["series1"], opacity=0.0),
+        text=[_hover(p, f.assets, "Efficient portfolio", _dsr_hover(s)) for p, s in zip(f.efficient, d.frontier)],
+        hovertemplate="%{text}<extra></extra>", meta={"role": "series1"},
+    ))
+    for m, st_ in marks:
+        size = PLOTLY_SIZE.get(m.role, 12)
+        marker = dict(symbol=ROLE_SYMBOL[m.role][0], size=size, color=m.colour(dark))
+        marker["line"] = dict(width=2.5) if m.role in HOLLOW else dict(color=t["surface"], width=1.5)
+        fig.add_trace(go.Scatter(
+            x=[m.portfolio.volatility], y=[st_.dsr], mode="markers+text", name=_esc(m.label),
+            text=[_esc(m.short())], textposition="top right" if m.role == "max_dsr" else "top left",
+            textfont=dict(color=t["ink"], size=12), marker=marker,
+            customdata=[_hover(m.portfolio, f.assets, m.label, _dsr_hover(st_))],
+            hovertemplate="%{customdata}<extra></extra>", meta={"role": m.colour_role(), "ring": m.role in HOLLOW},
+        ))
+    _layout(fig, t, height, "Volatility (annualised standard deviation)", "Probability (in-sample)",
+            hovermode="closest", hoverdistance=24)
+    fig.update_layout(xaxis=dict(range=[x0 - pad, x1 + pad]), yaxis=dict(range=[0, 1.1], tickvals=[0, 0.2, 0.4, 0.6, 0.8, 1.0]))
     return fig
 
 
@@ -1220,6 +1393,7 @@ def html_report(data: ChartData, *, extra_rows: dict | None = None, warnings: Se
         "corr": div(correlation_plotly(data), "corr"),
         "growth": div(growth_plotly(data), "growth"),
         "drawdown": div(drawdown_plotly(data), "drawdown"),
+        "dsr": div(dsr_plotly(data), "dsr"),
     }
     if plotlyjs == "cdn":
         lib = f'<script src="https://cdn.plot.ly/plotly-{po.get_plotlyjs_version()}.min.js" charset="utf-8"></script>'
@@ -1237,18 +1411,22 @@ def html_report(data: ChartData, *, extra_rows: dict | None = None, warnings: Se
             _fmt(st.get("max_drawdown")), _fmt(st.get("skewness"), "num"), info.get("history", ""),
         ])
     metric_rows, weight_rows = [], []
+    has_dsr = data.dsr is not None
     for a in analytics or []:
         h = a.history
         metric_rows.append([
             a.label, _fmt(a.expected_return), _fmt(a.volatility), _fmt(a.sharpe, "num"), _fmt(a.var_95), _fmt(a.es_95),
             _fmt(a.diversification_ratio, "num"), _fmt(a.effective_n, "num"), _fmt(h.get("realised_cagr")),
             _fmt(h.get("max_drawdown")), _fmt(h.get("sortino"), "num"),
+            *([probability(a.dsr.get("dsr"))] if has_dsr else []),
             "" if a.within_constraints is None else _fmt(a.within_constraints, "bool"),
         ])
         weight_rows.append([a.label, *[f"{a.weights[x]:.1%}" for x in assets]])
         weight_rows.append([f"{a.label}: risk", *[f"{a.risk_contributions[x]:.1%}" for x in assets]])
+    front_dsr = [probability(sc.dsr) for sc in data.dsr.frontier] if has_dsr else []
     frontier_rows = [[f"{p.expected_return:.2%}", f"{p.volatility:.2%}", "" if p.sharpe is None else f"{p.sharpe:.2f}",
-                      *[f"{x:.1%}" for x in p.weights]] for p in f.efficient]
+                      *([front_dsr[i]] if has_dsr else []), *[f"{x:.1%}" for x in p.weights]]
+                     for i, p in enumerate(f.efficient)]
     warn_html = ""
     all_notes = [f"{k}: {n}" for k, ns in (notes or {}).items() for n in ns]
     if warnings or all_notes:
@@ -1263,9 +1441,16 @@ def html_report(data: ChartData, *, extra_rows: dict | None = None, warnings: Se
     metrics_html = ""
     if metric_rows:
         metrics_html = f"""<h2>Key portfolios</h2>
-<p class="note">VaR and ES: one-year 95% value at risk and expected shortfall under a normal model, as losses (a negative value means a gain even in that bad case). Diversification ratio: weighted asset volatility over portfolio volatility. Effective N: 1 / sum of squared weights. Realised CAGR, maximum drawdown and Sortino ratio are in-sample.</p>
-<div class="card">{_table(["Portfolio", "Return", "Volatility", "Sharpe", "VaR 95%", "ES 95%", "Div. ratio", "Effective N", "Realised CAGR", "Max drawdown", "Sortino", "Within limits"], metric_rows)}</div>
+<p class="note">VaR and ES: one-year 95% value at risk and expected shortfall under a normal model, as losses (a negative value means a gain even in that bad case). Diversification ratio: weighted asset volatility over portfolio volatility. Effective N: 1 / sum of squared weights. Realised CAGR, maximum drawdown and Sortino ratio are in-sample{", and so is DSR, the deflated Sharpe ratio" if has_dsr else ""}.</p>
+<div class="card">{_table(["Portfolio", "Return", "Volatility", "Sharpe", "VaR 95%", "ES 95%", "Div. ratio", "Effective N", "Realised CAGR", "Max drawdown", "Sortino", *(["DSR"] if has_dsr else []), "Within limits"], metric_rows)}</div>
 <details><summary>Weights and risk contributions of the key portfolios</summary><div class="card">{_table(["Portfolio", *assets], weight_rows)}</div></details>"""
+    dsr_html = ""
+    if charts["dsr"]:
+        d = data.dsr
+        notes_html = "".join(f'<p class="note">{_esc(n)}</p>' for n in d.notes)
+        dsr_html = f"""<h2>Deflated Sharpe ratio</h2>
+<p class="sub">{_esc(d.verdict())}. Probability that a portfolio's true Sharpe ratio beats SR0, the best that the same search would show without skill, allowing for skewness and fat tails (Bailey and López de Prado, 2014). {_esc(dsr_subtitle(data))}.</p>{notes_html}
+<div class="card">{charts["dsr"]}</div>"""
     themes = json.dumps({"light": LIGHT, "dark": DARK})
     slots = json.dumps({"light": SLOTS_LIGHT + [OTHER_LIGHT], "dark": SLOTS_DARK + [OTHER_DARK]})
     corr_rows = [[a, *[f"{(round(data.inputs.corr[i, j], 2) or 0.0):.2f}" for j in range(len(assets))]] for i, a in enumerate(assets)]
@@ -1278,6 +1463,7 @@ def html_report(data: ChartData, *, extra_rows: dict | None = None, warnings: Se
 <h1>{_esc(data.title)}</h1>
 <p class="sub">{_esc(data.subtitle)}</p>
 <div class="card">{charts["frontier"]}</div>
+{dsr_html}
 <h2>Allocation along the efficient frontier</h2>
 <p class="sub">Weights of each frontier portfolio, from the GMV (left) to the highest-return end (right). Hover for exact weights.</p>
 <div class="card">{charts["weights"]}</div>
@@ -1292,7 +1478,7 @@ def html_report(data: ChartData, *, extra_rows: dict | None = None, warnings: Se
 <details><summary>Correlation values as a table</summary><div class="card">{_table(["", *assets], corr_rows)}</div></details>
 {history_html}
 {warn_html}
-<details><summary>Frontier points ({len(f.efficient)})</summary><div class="card">{_table(["Return", "Volatility", "Sharpe", *assets], frontier_rows, 0)}</div></details>
+<details><summary>Frontier points ({len(f.efficient)})</summary><div class="card">{_table(["Return", "Volatility", "Sharpe", *(["DSR"] if has_dsr else []), *assets], frontier_rows, 0)}</div></details>
 <footer>{_esc(data.footnote)}. Returns and volatilities are annualised. Expected returns estimated from history are noisy; treat the frontier as an estimate, not a forecast.</footer>
 </main>
 <script>{_THEME_JS % {"themes": themes, "slots": slots}}</script>

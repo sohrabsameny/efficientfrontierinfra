@@ -22,6 +22,12 @@ FREQUENCIES = {
 }
 MEANS = {"historical": "Historical mean", "ewma": "Exponentially weighted (EWMA)"}
 COVARIANCES = {"ledoit_wolf": "Ledoit-Wolf shrinkage", "sample": "Sample", "ewma": "Exponentially weighted (EWMA)"}
+DSR_SEARCH = {"all": "Every mix within your limits", "frontier": "Frontier points only"}
+SR0_FROM = {
+    "simulated": "Your search on no-skill resamples",
+    "assets": "N = number of assets",
+    "effective_assets": "N = effective number of assets",
+}
 
 ws = workspace()
 st.title("Efficient frontier")
@@ -152,6 +158,33 @@ with st.form("frontier_settings"):
                                      persist_state="session")
             log_growth = st.toggle("Growth charts on a log scale", True, key="set_log", persist_state="session")
             show_cml = st.toggle("Capital market line", True, key="set_cml", persist_state="session")
+        st.markdown("**Deflated Sharpe ratio**: the portfolio most likely to beat luck, after allowing for how many "
+                    "independent tries were made and for skewness and fat tails.")
+        e1, e2, e3 = st.columns(3, gap="large")
+        with e1:
+            dsr_on = st.toggle("Find the highest-DSR portfolio", True, key="set_dsr", persist_state="session",
+                               help="Marks the portfolio with the highest deflated Sharpe ratio on the charts")
+            dsr_search = st.radio("Search among", list(DSR_SEARCH), format_func=DSR_SEARCH.get, key="set_dsr_search",
+                                  persist_state="session")
+        with e2:
+            sr0_from = st.radio(
+                "SR\u2080 (the best Sharpe ratio expected without skill) from", list(SR0_FROM), format_func=SR0_FROM.get,
+                key="set_dsr_sr0", persist_state="session",
+                help="Resamples: your own search, rerun on 200 resamples of the returns with every mean removed, so it "
+                     "follows your limits and the number of assets. The other two use the paper's formula with that N.")
+            dsr_trials = st.number_input(
+                "Your own N (0 = use the choice above)", min_value=0.0, value=0.0, step=1.0, format="%.1f",
+                key="set_dsr_trials", persist_state="session",
+                help="To deflate for everything you tried, count each set of assets, history window and estimator.")
+        with e3:
+            dsr_conf = st.slider("Confidence (%)", 80, 99, 95, key="set_dsr_conf", persist_state="session",
+                                 help="The DSR a portfolio needs to count as more than luck")
+            dsr_var = st.number_input(
+                "Variance of trial Sharpe ratios, with an N (0 = 1/(T-1))", min_value=0.0, value=0.0, step=0.05,
+                format="%.3f", key="set_dsr_var", persist_state="session",
+                help="Used when SR\u2080 comes from an N: the variance of the annualised Sharpe ratios across your "
+                     "trials, as in the paper (0.5 in its example). 0 uses 1/(T-1) per period, the variance of a "
+                     "Sharpe ratio estimate without skill.")
 
     submitted = st.form_submit_button("Compute frontier", type="primary", icon=":material/play_arrow:")
 
@@ -211,7 +244,12 @@ def _build_config() -> dict:
         "frontier": {"points": points, "compare_unconstrained": compare},
         "plot": {"random_portfolios": cloud, "color_cloud_by_sharpe": sharpe_cloud, "log_growth": log_growth,
                  "show_cml": show_cml, "title": f"Efficient frontier: {shown}", "png": False, "html": False},
-        "analysis": {"reference_portfolios": list(references), "custom_portfolios": custom},
+        "analysis": {
+            "reference_portfolios": list(references), "custom_portfolios": custom,
+            "dsr": {"enabled": dsr_on, "sr0_from": sr0_from, "trials": dsr_trials if dsr_trials >= 1 else None,
+                    "trials_variance": dsr_var if dsr_var > 0 else None, "confidence": dsr_conf / 100,
+                    "search": dsr_search},
+        },
         "data": {"base_currency": base_ccy.strip().upper() or None},
     }
     if max_w < 100:

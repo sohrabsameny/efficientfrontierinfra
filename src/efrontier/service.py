@@ -13,7 +13,8 @@ Endpoints
     GET    /bundle                 export your assets and imported data as one JSON bundle
     POST   /bundle                 import a bundle
     POST   /frontier?format=json   run a configuration (same schema as the YAML files):
-                                   json, html, or png with ?chart=frontier|weights|risk|correlation|history
+                                   json, html, or png with
+                                   ?chart=frontier|weights|risk|correlation|history|dsr
 
 The LLM key travels in the ``X-LLM-API-Key`` header (optional ``X-LLM-Provider``, ``X-LLM-Model``)
 and is used for that request only. Without the header the server's own environment variables
@@ -228,7 +229,9 @@ def create_app(workspace: Workspace | None = None) -> FastAPI:
             return HTMLResponse(html_page(result, plotlyjs="cdn"))
         content = png_bytes(result, chart, dark=dark)
         if content is None:
-            raise HTTPException(status_code=422, detail="the history chart needs price history (not direct inputs)")
+            detail = ("the history chart needs price history (not direct inputs)" if chart == "history"
+                      else f"no deflated Sharpe ratio for this run: {result.dsr_note}")
+            raise HTTPException(status_code=422, detail=detail)
         return Response(content=content, media_type="image/png")
 
     return app

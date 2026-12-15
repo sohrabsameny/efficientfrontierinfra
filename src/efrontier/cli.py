@@ -58,6 +58,12 @@ analysis:
   reference_portfolios: [equal_weight, inverse_volatility, risk_parity, max_diversification]
   # custom_portfolios:        # your own allocations, compared with the frontier
   #   My 60/40: {{SPY: 0.6, AGG: 0.4}}
+  dsr:                        # deflated Sharpe ratio: the portfolio most likely to beat luck
+    sr0_from: simulated       # simulated (your search on no-skill resamples) | assets | effective_assets
+    trials: null              # your own N, for example every configuration you tried; overrides sr0_from
+    trials_variance: null     # with an N: annualised variance of your trials' Sharpe ratios; null = 1/(T-1)
+    confidence: 0.95
+    search: all               # all (every portfolio within your limits) | frontier (frontier points only)
 plot:
   color_cloud_by_sharpe: false
   log_growth: true            # growth chart on a log scale
@@ -107,12 +113,26 @@ def _print_summary(result) -> None:
         src = next((x.spec.source_ref for x in result.assets if x.spec.key == a), "direct input")
         print(f"{a:<12}{inputs.mu[i]:>13.2%}{inputs.vol[i]:>12.2%}  {src}")
     rows = [("GMV", f.gmv)] + ([("Max Sharpe", f.tangency)] if f.tangency else [])
+    if result.dsr is not None:
+        rows.append(("Max DSR", result.dsr.best))
     for label, p in rows:
         top = sorted(zip(inputs.assets, p.weights), key=lambda t: -abs(t[1]))
         weights = ", ".join(f"{k} {w:.1%}" for k, w in top if abs(w) >= 0.0005)
         sharpe = f", Sharpe {p.sharpe:.2f}" if p.sharpe is not None else ""
         print(f"\n{label}: return {p.expected_return:.2%}, volatility {p.volatility:.2%}{sharpe}\n  {weights}")
-    others = [(k, p) for k, p in result.key_portfolios().items() if k not in ("Min variance (GMV)", "Max Sharpe")]
+    if result.dsr is not None:
+        from .dsr import probability
+
+        d, s = result.dsr, result.dsr.stats
+        print(f"\nDeflated Sharpe ratio: {d.verdict()}")
+        print(f"  {d.benchmark.describe()}; realised Sharpe {s.sharpe_annual:.2f} a year, skewness {s.skewness:.2f}, "
+              f"kurtosis {s.kurtosis:.1f}, PSR(0) {probability(s.psr0)}")
+        for note in d.notes:
+            print(f"  note: {note}")
+    elif result.dsr_note and result.estimation is not None:
+        print(f"\nDeflated Sharpe ratio: not computed ({result.dsr_note})")
+    others = [(k, p) for k, p in result.key_portfolios().items()
+              if k not in ("Min variance (GMV)", "Max Sharpe", "Max DSR")]
     if others:
         print(f"\n{'portfolio':<24}{'return':>9}{'volatility':>12}{'Sharpe':>8}")
         for label, p in others:
@@ -139,9 +159,28 @@ def _apply_llm_overrides(config, args):
     return config.model_copy(update={"llm": llm})
 
 
+def _apply_dsr_overrides(config, args):
+    """--dsr-* flags override analysis.dsr of the configuration."""
+    updates = {}
+    if getattr(args, "no_dsr", False):
+        updates["enabled"] = False
+    for flag, key in (("dsr_sr0", "sr0_from"), ("dsr_trials", "trials"), ("dsr_variance", "trials_variance"),
+                      ("dsr_confidence", "confidence"), ("dsr_search", "search"), ("dsr_simulations", "simulations")):
+        value = getattr(args, flag, None)
+        if value is not None:
+            updates[key] = value
+    if not updates:
+        return config
+    from .config import DSRConfig
+
+    dsr = DSRConfig.model_validate({**config.analysis.dsr.model_dump(), **updates})
+    return config.model_copy(update={"analysis": config.analysis.model_copy(update={"dsr": dsr})})
+
+
 def _execute(config, args, base_dir: Path | None) -> int:
     from .pipeline import run
 
+    config = _apply_dsr_overrides(config, args)
     if getattr(args, "refresh", False):
         config = config.model_copy(update={"data": config.data.model_copy(update={"refresh": True})})
     if getattr(args, "no_png", False) or getattr(args, "no_html", False):
@@ -367,6 +406,23 @@ def _add_llm_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--yes", "-y", action="store_true", help="accept LLM proposals at or above the confidence threshold")
 
 
+def _add_dsr_args(p: argparse.ArgumentParser) -> None:
+    g = p.add_argument_group("deflated Sharpe ratio (needs price history)")
+    g.add_argument("--dsr-sr0", choices=["simulated", "assets", "effective_assets"],
+                   help="where SR0 comes from: your search on no-skill resamples (default), N = the number of "
+                        "assets, or N = the effective number of assets")
+    g.add_argument("--dsr-trials", type=float, metavar="N",
+                   help="your own number of independent trials (overrides --dsr-sr0)")
+    g.add_argument("--dsr-variance", type=float, metavar="V",
+                   help="annualised variance of the Sharpe ratios across your trials, used with an N "
+                        "(default: 1/(T-1) per period)")
+    g.add_argument("--dsr-simulations", type=int, metavar="B", help="no-skill resamples for a simulated SR0 (200)")
+    g.add_argument("--dsr-confidence", type=float, metavar="C", help="confidence level, default 0.95")
+    g.add_argument("--dsr-search", choices=["all", "frontier"],
+                   help="search every portfolio within your limits (default) or the frontier points only")
+    g.add_argument("--no-dsr", action="store_true", help="skip the deflated Sharpe ratio")
+
+
 def _add_output_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--out", help="output folder (default: output.dir of the config, or ./runs)")
     p.add_argument("--refresh", action="store_true", help="ignore the price cache")
@@ -383,6 +439,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("run", help="run a YAML or JSON configuration")
     p.add_argument("config")
+    _add_dsr_args(p)
     _add_output_args(p)
     _add_llm_args(p)
     p.set_defaults(func=cmd_run)
@@ -403,6 +460,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--points", type=int, default=100)
     p.add_argument("--compare", action="store_true", help="overlay the unconstrained frontier")
     p.add_argument("--currency", default="USD", help="base currency, or 'none' to skip conversion")
+    _add_dsr_args(p)
     _add_output_args(p)
     _add_llm_args(p)
     p.set_defaults(func=cmd_frontier)

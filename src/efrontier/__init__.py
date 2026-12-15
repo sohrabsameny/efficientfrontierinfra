@@ -5,6 +5,7 @@ Layers, from the bottom up:
 * ``efrontier.model``: market inputs (expected returns, covariance), constraints and results.
 * ``efrontier.optimize``: closed-form Markowitz frontier and a constrained QP engine.
 * ``efrontier.estimation``: from price histories to annualised expected returns and covariance.
+* ``efrontier.dsr``: the deflated Sharpe ratio and the portfolio that maximises it.
 * ``efrontier.data``: market-data sources (Yahoo Finance, CoinGecko, Binance, CSV) and a price cache.
 * ``efrontier.assets``: asset registry and reference parsing.
 * ``efrontier.llm``: Claude and OpenRouter clients and the asset-resolution agent.
@@ -12,7 +13,7 @@ Layers, from the bottom up:
 * ``efrontier.cli``, ``efrontier.service`` (FastAPI) and ``efrontier.webapp`` (Streamlit): interfaces.
 """
 
-__version__ = "0.3"
+__version__ = "0.4"
 
 from .model import Constraints, FrontierResult, GroupConstraint, MarketInputs, Portfolio
 from .optimize import compute_frontier

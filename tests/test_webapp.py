@@ -47,8 +47,8 @@ def test_frontier_page(app):
     _button(at, "Compute frontier").click().run()
     _ok(at)
     labels = [m.label for m in at.metric]
-    assert labels[:4] == ["GMV volatility", "Max Sharpe ratio", "Highest return", "Returns used"]
-    assert [t.label for t in at.tabs][:3] == ["Frontier", "Allocation", "Risk"]
+    assert labels[:5] == ["GMV volatility", "Max Sharpe ratio", "Max DSR", "Highest return", "Returns used"]
+    assert [t.label for t in at.tabs][:4] == ["Frontier", "Deflated Sharpe", "Allocation", "Risk"]
     assert len(at.get("plotly_chart")) >= 1
 
 
@@ -71,19 +71,25 @@ res = run(parse_config({{"assets": ["SPY", "AGG", "GLD"], "risk_free_rate": 0.03
           workspace=ws, write_outputs=False)
 data = chart_data(res)
 c._frontier_tab(res, data, "t", False)
+c._dsr_tab(res, data, False)
 c._history_tab(data, True)
 c._portfolios_tab(res)
 c._assets_tab(res, data, False)
 c._explore_tab(res, "t", False)
 c._downloads_tab(res, "t")
 c.portfolio_card(res, res.frontier.efficient[5], "Point", True)
+direct = run(parse_config({{"moments": {{"assets": ["A", "B"], "expected_returns": [0.05, 0.08],
+                                          "volatilities": [0.1, 0.2]}}}}), write_outputs=False)
+c._dsr_tab(direct, chart_data(direct), False)
 ''')
     at = AppTest.from_file(str(script), default_timeout=180).run()
     _ok(at)
-    assert len(at.get("plotly_chart")) >= 6
-    assert len(at.dataframe) >= 4
+    assert len(at.get("plotly_chart")) >= 7
+    assert len(at.dataframe) >= 5
     assert {b.label for b in at.get("download_button")} >= {"Interactive report (HTML)", "Tables (CSV, zip)",
-                                                             "Frontier chart", "History chart"}
+                                                             "Frontier chart", "History chart", "Deflated Sharpe chart"}
+    assert any(m.label == "Max DSR" for m in at.metric)
+    assert any("No deflated Sharpe ratio" in i.value and "price history" in i.value for i in at.info)
     at.segmented_control(key="t_explore_mode").set_value("Your own weights").run()
     _ok(at)
     at.segmented_control(key="t_explore_mode").set_value("Risk aversion").run()

@@ -7,15 +7,19 @@ Files in a run folder (``*`` is the version tag):
 
 * ``report_*.json``: everything below in one machine-readable file, with the run configuration;
 * ``frontier_points_*.csv``: every frontier portfolio (return, volatility, Sharpe, weights and
-  risk contributions), efficient and inefficient branches;
+  risk contributions), efficient and inefficient branches; with price history, the efficient
+  points also carry their realised Sharpe ratio, skewness, kurtosis, PSR(0) and deflated Sharpe
+  ratio;
 * ``asset_inputs_*.csv``: per-asset inputs and statistics (source, currency, history window,
   Sharpe ratio, realised figures, skewness, kurtosis);
-* ``portfolios_*.csv``: the key portfolios (GMV, maximum Sharpe, highest return, reference and
-  your own) with risk, tail and in-sample history metrics, weights and risk contributions;
+* ``portfolios_*.csv``: the key portfolios (GMV, maximum Sharpe, maximum deflated Sharpe ratio,
+  highest return, reference and your own) with risk, tail and in-sample history metrics, the
+  deflated Sharpe ratio, weights and risk contributions;
 * ``correlation_*.csv``: the correlation matrix;
 * ``growth_*.csv``: growth of 1 of the key portfolios (only with price history);
-* ``frontier_*.png``, ``weights_*.png``, ``risk_*.png``, ``correlation_*.png`` and
-  ``history_*.png`` (with price history): static charts;
+* ``frontier_*.png``, ``weights_*.png``, ``risk_*.png``, ``correlation_*.png``, and with price
+  history ``history_*.png`` and ``dsr_*.png`` (the deflated Sharpe ratio along the frontier):
+  static charts;
 * ``frontier_*.html``: the interactive report with all charts and tables.
 """
 
@@ -35,6 +39,7 @@ from .analytics import risk_contributions
 from .plotting import (
     chart_data,
     correlation_png,
+    dsr_png,
     frontier_png,
     history_frames,
     history_png,
@@ -98,6 +103,8 @@ def build_report(result: RunResult) -> dict:
             for k, r in result.references.items()
         },
         "custom_portfolios": {name: p.to_dict(assets) for name, p in result.customs.items()},
+        "deflated_sharpe": (result.dsr.to_dict(assets) if result.dsr is not None
+                            else {"available": False, "reason": result.dsr_note}),
         "portfolio_analytics": [_analytics_dict(a) for a in result.analytics()],
         "asset_statistics": _stats_dict(result.asset_stats()),
         "data_notes": result.data_notes,
@@ -122,6 +129,7 @@ def _analytics_dict(a) -> dict:
         "weights": a.weights,
         "risk_contributions": a.risk_contributions,
         "in_sample_history": a.history,
+        "deflated_sharpe": a.dsr,
     }
 
 
@@ -152,6 +160,7 @@ PNG_CHARTS = {
     "risk": risk_png,
     "correlation": correlation_png,
     "history": history_png,
+    "dsr": dsr_png,
 }
 
 
@@ -165,7 +174,7 @@ def html_page(result: RunResult, plotlyjs: str | None = None, selected=None) -> 
 
 
 def png_bytes(result: RunResult, chart: str = "frontier", dark: bool = False) -> bytes | None:
-    """One static chart as PNG bytes; ``None`` for the history chart of a run without price history."""
+    """One static chart as PNG bytes; ``None`` for a chart the run has no data for (history, DSR)."""
     import io
 
     if chart not in PNG_CHARTS:
@@ -218,6 +227,10 @@ def csv_tables(result: RunResult) -> dict[str, bytes]:
         if pts:
             rc = np.array([risk_contributions(p.weights, result.inputs.cov) for p in pts])
             frame = pd.concat([frame, pd.DataFrame(rc, columns=[f"rc_{a}" for a in assets])], axis=1)
+            if branch == "efficient" and result.dsr is not None:
+                scores = pd.DataFrame([{"realised_sharpe": s.sharpe_annual, "skewness": s.skewness, "kurtosis": s.kurtosis,
+                                        "psr_0": s.psr0, "dsr": s.dsr} for s in result.dsr.frontier])
+                frame = pd.concat([frame, scores], axis=1)
         frames.append(frame)
     out[f"frontier_points_{VERSION_TAG}.csv"] = pd.concat(frames, ignore_index=True).to_csv(index=False, float_format="%.10g").encode()
     rows = _asset_rows(result)
