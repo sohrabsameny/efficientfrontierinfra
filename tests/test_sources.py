@@ -9,6 +9,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 import pytest
+import requests
 
 from conftest import FakeYahoo, synthetic_prices
 from efrontier import MarketInputs
@@ -87,6 +88,157 @@ def test_fred_source_requests_the_window_and_reports_missing_series():
         src.fetch("NOPE")
     with pytest.raises(InputError, match="not a FRED series id"):
         src.fetch("DCOIL BRENT")
+
+
+KEY = "0123456789abcdef0123456789abcdef"  # the shape of a FRED API key, not a real one
+
+
+class _JsonResponse:
+    def __init__(self, status: int, body):
+        self.status_code, self.body = status, body
+
+    def json(self):
+        if isinstance(self.body, Exception):
+            raise self.body
+        return self.body
+
+
+class _Failing:
+    def __init__(self, exc: Exception):
+        self.exc, self.calls = exc, []
+
+    def get(self, url, params=None, timeout=None, headers=None):
+        self.calls.append((url, dict(params or {})))
+        raise self.exc
+
+
+def _no_secret(exc_info, secret=KEY) -> None:
+    """The secret is in neither the message nor a chained exception that a traceback would print."""
+    exc = exc_info.value
+    assert secret not in str(exc) and exc.__cause__ is None
+    assert exc.__context__ is None or exc.__suppress_context__
+
+
+def test_fred_reads_the_official_api_when_a_key_is_set(monkeypatch):
+    monkeypatch.setenv("FRED_API_KEY", KEY)
+    src = FredSource()
+    src.session = _Failing(AssertionError("the keyless download must not be used"))
+    rows = [{"date": "2026-12-01", "value": "98.28"}, {"date": "2026-12-02", "value": "."},
+            {"date": "2026-12-04", "value": "96.89"}]
+    src.api_session = _Session(_JsonResponse(200, {"observations": rows}))
+    series = src.fetch("dcoilbrenteu", date(2026, 12, 1), date(2026, 12, 31))
+    assert series.prices.tolist() == [98.28, 96.89] and series.currency is None
+    assert series.meta == {"provider": "fred", "series_id": "DCOILBRENTEU",
+                           "url": "https://fred.stlouisfed.org/series/DCOILBRENTEU"}
+    url, params = src.api_session.calls[0]
+    assert url == "https://api.stlouisfed.org/fred/series/observations"
+    assert params == {"series_id": "DCOILBRENTEU", "api_key": KEY, "file_type": "json",
+                      "observation_start": "2026-12-01", "observation_end": "2026-12-31"}
+
+
+def test_fred_api_errors_never_show_the_key(monkeypatch):
+    monkeypatch.setenv("FRED_API_KEY", KEY)
+    src = FredSource()
+    src.api_session = _Session(_JsonResponse(400, {"error_code": 400, "error_message": "Bad Request.  The series does not exist."}))
+    with pytest.raises(DataUnavailableError, match="FRED has no series 'NOPE'"):
+        src.fetch("NOPE")
+    src.api_session = _Session(_JsonResponse(400, {"error_code": 400, "error_message":
+                                                   "Bad Request.  The value for variable api_key is not registered."}))
+    with pytest.raises(DataUnavailableError, match="FRED refused the key in FRED_API_KEY") as refused:
+        src.fetch("DCOILBRENTEU")
+    _no_secret(refused)
+    src.api_session = _Session(_JsonResponse(500, ValueError("not JSON")))
+    with pytest.raises(DataUnavailableError, match="HTTP 500"):
+        src.fetch("DCOILBRENTEU")
+    # requests puts the address, key included, into its exception text
+    leaky = requests.ConnectionError(f"Max retries exceeded with url: /fred/series/observations?series_id=X&api_key={KEY}"
+                                     " (Caused by ReadTimeoutError('Read timed out.'))")
+    src.api_session = _Failing(leaky)
+    with pytest.raises(DataUnavailableError, match="no answer in time") as slow:
+        src.fetch("DCOILBRENTEU")
+    _no_secret(slow)
+    src.api_session = _Failing(requests.ConnectionError(f"refused ...&api_key={KEY}"))
+    with pytest.raises(DataUnavailableError, match=r"network error \(ConnectionError\)") as refused_connection:
+        src.fetch("DCOILBRENTEU")
+    _no_secret(refused_connection)
+
+
+def test_fred_key_shape_and_switches(monkeypatch):
+    monkeypatch.setenv("FRED_API_KEY", "Not-A-Key-" + KEY)
+    with pytest.raises(InputError, match="does not look like a FRED API key") as bad:
+        FredSource().fetch("DCOILBRENTEU")
+    assert "Not-A-Key" not in str(bad.value)
+    monkeypatch.setenv("FRED_API_KEY", "  ")  # an empty secret means no key
+    assert FredSource().key() is None
+    monkeypatch.setenv("FRED_API_KEY", KEY)
+    assert FredSource().key() == KEY and FredSource(api_key="").key() is None
+    src = FredSource(api_key="")  # the keyless download, whatever the environment says
+    src.session = _Session(_Response(200, FRED_CSV))
+    assert src.fetch("DCOILBRENTEU").prices.tolist() == [98.28, 96.89]
+
+
+def test_fred_download_gives_up_after_one_silent_try(monkeypatch):
+    src = FredSource()
+    assert src.session.adapters["https://"].max_retries.read == 0  # a silent server is not asked again
+    assert src.api_session.adapters["https://"].max_retries.read == 1
+    src.session = _Failing(requests.ConnectionError("HTTPSConnectionPool(host='fred.stlouisfed.org', port=443): "
+                                                    "Read timed out. (read timeout=20)"))
+    with pytest.raises(DataUnavailableError, match="did not answer within 20 seconds.*FRED_API_KEY"):
+        src.fetch("DCOILBRENTEU")
+
+
+def test_fred_download_from_a_silent_server_takes_one_timeout(monkeypatch):
+    """A real socket that accepts the request and never answers, as FRED does to cloud servers."""
+    import socket
+    import threading
+    import time
+
+    import efrontier.data.fred as fred
+
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(8)
+    held = []
+
+    def accept():
+        while True:
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            held.append(conn)
+
+    threading.Thread(target=accept, daemon=True).start()
+    monkeypatch.setattr(fred, "CSV_TIMEOUT", (1, 1))
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.setenv(name, "127.0.0.1,localhost")
+    src = FredSource(base_url=f"http://127.0.0.1:{server.getsockname()[1]}/fredgraph.csv", api_key="")
+    started = time.monotonic()
+    try:
+        with pytest.raises(DataUnavailableError, match="did not answer within 1 seconds"):
+            src.fetch("DCOILBRENTEU")
+    finally:
+        server.close()
+        for conn in held:
+            conn.close()
+    assert time.monotonic() - started < 2.5 and len(held) == 1
+
+
+def test_fred_key_is_masked_in_urllib3_log_lines(caplog):
+    import logging
+
+    from efrontier.data.fred import _protect_logs, redact
+
+    assert redact(f"/fred/series/observations?series_id=X&api_key={KEY}&file_type=json") == \
+        "/fred/series/observations?series_id=X&api_key=***&file_type=json"
+    _protect_logs()
+    _protect_logs()  # once is enough, twice adds nothing
+    logger = logging.getLogger("urllib3.connectionpool")
+    assert sum(1 for f in logger.filters if type(f).__name__ == "_RedactKey") == 1
+    with caplog.at_level(logging.DEBUG, logger="urllib3.connectionpool"):
+        logger.debug('%s://%s:%s "%s %s %s" %s %s', "https", "api.stlouisfed.org", 443, "GET",
+                     f"/fred/series/observations?series_id=X&api_key={KEY}&file_type=json", "HTTP/1.1", 200, None)
+    assert KEY not in caplog.text and "api_key=***" in caplog.text
 
 
 # --------------------------------------------------------------------------- synthetic

@@ -1,4 +1,4 @@
-# efrontier v0.6: efficient frontier infrastructure
+# efrontier v0.7: efficient frontier infrastructure
 
 [![tests](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml/badge.svg)](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml)
 
@@ -88,18 +88,18 @@ Each run writes a timestamped folder under `runs/` (the version is in every file
 
 | File | Content |
 | --- | --- |
-| `frontier_v0.6.html` | Interactive report with every chart and table (light and dark themes, works offline) |
-| `frontier_v0.6.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
-| `dsr_v0.6.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
-| `dro_v0.6.png`, `robust_frontier_v0.6.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
-| `weights_v0.6.png`, `risk_v0.6.png` | Weights and risk contributions along the efficient frontier |
-| `correlation_v0.6.png` | Correlation heatmap |
-| `history_v0.6.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
-| `frontier_points_v0.6.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
-| `portfolios_v0.6.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
-| `dro_path_v0.6.csv`, `robust_frontier_v0.6.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
-| `asset_inputs_v0.6.csv`, `correlation_v0.6.csv`, `growth_v0.6.csv` | Inputs and statistics per asset, correlations, growth paths |
-| `report_v0.6.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
+| `frontier_v0.7.html` | Interactive report with every chart and table (light and dark themes, works offline) |
+| `frontier_v0.7.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
+| `dsr_v0.7.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
+| `dro_v0.7.png`, `robust_frontier_v0.7.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
+| `weights_v0.7.png`, `risk_v0.7.png` | Weights and risk contributions along the efficient frontier |
+| `correlation_v0.7.png` | Correlation heatmap |
+| `history_v0.7.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
+| `frontier_points_v0.7.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
+| `portfolios_v0.7.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
+| `dro_path_v0.7.csv`, `robust_frontier_v0.7.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
+| `asset_inputs_v0.7.csv`, `correlation_v0.7.csv`, `growth_v0.7.csv` | Inputs and statistics per asset, correlations, growth paths |
+| `report_v0.7.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
 
 ## Your own data
 
@@ -132,9 +132,11 @@ An asset reference in a config or on the command line can be:
 Data sources: **Yahoo Finance** (equities, ETFs, indices, funds, FX, futures, major crypto; prices
 adjusted for splits and dividends), **Binance** spot pairs, **CoinGecko** (long-tail tokens; 365
 days on the free tier), **FRED**, the St. Louis Fed's database (official series such as the EIA
-Brent spot price and the Case-Shiller home price index; no key needed), **synthetic** assets (a
-fixed yearly growth, exact), **CSV** files and **your own data**. All prices are converted to
-`data.base_currency` (USD by default) with Yahoo FX rates.
+Brent spot price and the Case-Shiller home price index; through the official FRED API when
+`FRED_API_KEY` holds a free key, otherwise through FRED's public download, which often does not
+answer cloud servers), **synthetic** assets (a fixed yearly growth, exact), **CSV** files and
+**your own data**. All prices are converted to `data.base_currency` (USD by default) with Yahoo FX
+rates.
 
 Ready in the asset list, next to the built-in ETFs and crypto: gold and silver spot (COMEX
 front-month, since 2000), Brent spot (EIA via FRED, since 1987), real estate (VNQ, IYR, RWO,
@@ -196,8 +198,10 @@ The repository is ready as it is: `streamlit_app.py` at the root is the entry po
 2. **Create app**, then **Yup, I have an app**.
 3. Repository `sohrabsameny/efficientfrontierinfra`, branch `main`, main file path `streamlit_app.py`.
 4. Optional: choose the address, for example `efficient-frontier.streamlit.app`.
-5. **Advanced settings**: Python 3.12. Secrets are optional (see `.streamlit/secrets.toml.example`;
-   only a CoinGecko key, never an LLM key).
+5. **Advanced settings**: Python 3.12. Secrets (see `.streamlit/secrets.toml.example`; never an
+   LLM key): `FRED_API_KEY`, a free FRED API key, without which the FRED series (`BRENT`,
+   `CASESHILLER`) fail on Community Cloud after about 20 seconds; optionally a CoinGecko key.
+   Secrets can also be added later: on share.streamlit.io, the app's ⋮ menu → **Settings → Secrets**.
 6. **Deploy**. The first build takes a few minutes; later pushes to `main` redeploy by themselves.
 
 Community Cloud puts an app to sleep after 12 hours without traffic; any visitor can wake it with the
@@ -224,7 +228,10 @@ enters it.
 The workflow reads issue text only from GitHub's event file (`scripts/catalogue_bot.py`), never
 inside a shell command. To try a symbol without an issue: **Actions → catalogue → Run workflow**,
 or `python scripts/catalogue_bot.py try --provider yahoo --symbol AAPL`. The catalogue can also be
-edited by hand; `tests/test_catalogue.py` checks every entry by the same rules.
+edited by hand; `tests/test_catalogue.py` checks every entry by the same rules. FRED suggestions
+need a repository secret `FRED_API_KEY` (**Settings → Secrets and variables → Actions**), because
+FRED's keyless download often does not answer GitHub's runners; the workflow passes it only to the
+steps that fetch prices.
 
 ## REST API
 
@@ -321,6 +328,9 @@ GitHub Actions runs the offline tests on Python 3.10, 3.12 and 3.14, and the web
   folds are short and the radius noisy. It needs price history, so direct inputs have none.
 - Yahoo Finance is unofficial and rate-limits heavy use; the cache (12 hours by default) keeps
   repeated runs light.
+- FRED's keyless download often accepts a request from a cloud server and never answers it. Without
+  `FRED_API_KEY`, a FRED asset then fails after about 20 seconds; with the key, the official API is
+  used. The key is never shown, logged or cached.
 - CoinGecko without a paid key gives 365 days, which shortens the common window of any set that
   includes such an asset.
 - For analysis and education, not investment advice.

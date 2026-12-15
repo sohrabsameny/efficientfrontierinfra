@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.7 (2026-12-15)
+
+FRED series on cloud servers. On the public app, a run with `BRENT` waited two minutes and then
+failed: FRED's keyless download accepted the Streamlit server's request and never answered it, and
+each of four tries ran into the 30-second limit.
+
+- **Official FRED API.** With a free FRED API key in `FRED_API_KEY`, FRED series come from
+  `api.stlouisfed.org`, which answers within a second. The key is sent only to FRED; it is
+  never shown in an error, stored in the price cache or written to a log (a filter masks it in
+  urllib3's log lines, which hold the request address).
+- **Fast failure without a key.** The keyless download is tried once and given up after 20
+  seconds, with an error that names `FRED_API_KEY`, instead of four tries of 30 seconds.
+- **Web app.** Root-level secrets for the data sources (`FRED_API_KEY`, `COINGECKO_API_KEY`,
+  `COINGECKO_PLAN`) reach the sources even where Streamlit does not copy them into the
+  environment. *Add assets → Market symbol* says when FRED is read without a key.
+- **Catalogue workflow.** The steps that fetch prices get the repository secret `FRED_API_KEY`, when
+  there is one, because FRED's keyless download does not answer GitHub's runners either.
+- **Project.** Tests for the key path, the key never reaching an error or a log line, a silent
+  server costing one timeout, and the web app's secrets; a live check that FRED's API answers;
+  183 offline tests.
+
 ## v0.6 (2026-12-15)
 
 Gold and silver, Brent, real estate and Treasuries in the shared list, two new kinds of source, and

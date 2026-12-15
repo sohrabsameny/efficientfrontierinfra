@@ -35,10 +35,21 @@ def test_binance_history_and_search():
 
 
 def test_fred_history():
+    """The keyless download (the tests run with no key), which can hang from cloud servers."""
     brent = FredSource().fetch("DCOILBRENTEU", date(2024, 1, 1), date(2024, 12, 31))
     assert brent.currency is None and 240 <= len(brent.prices) <= 260 and 60 < brent.prices.median() < 100
     homes = FredSource().fetch("CSUSHPINSA", date(2020, 1, 1), date(2024, 12, 31))
     assert len(homes.prices) == 60
+
+
+def test_fred_api_answers_and_refuses_an_unregistered_key():
+    """The official API is reachable and its refusal is reported without the key."""
+    from efrontier.errors import DataUnavailableError
+
+    key = "0123456789abcdef0123456789abcdef"  # well formed, registered to nobody
+    with pytest.raises(DataUnavailableError, match="FRED refused the key in FRED_API_KEY") as refused:
+        FredSource(api_key=key).fetch("DCOILBRENTEU", date(2024, 1, 1), date(2024, 1, 31))
+    assert key not in str(refused.value)
 
 
 def test_live_catalogue_additions(tmp_path, monkeypatch):

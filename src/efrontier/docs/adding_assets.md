@@ -1,6 +1,6 @@
 # Adding assets, including your own data
 
-efrontier v0.6. This guide covers every way to bring an asset into a frontier, with exact rules for
+efrontier v0.7. This guide covers every way to bring an asset into a frontier, with exact rules for
 files of your own.
 
 ## Which way to use
@@ -168,6 +168,12 @@ FRED holds many kinds of series. Use price or index levels only: a rate or a per
 an inflation rate) is not a price, and its "returns" would mean nothing. FRED reports no currency,
 so give one (USD for most series). Monthly series arrive weeks after the month they describe;
 mixed with daily assets, every asset is then measured monthly.
+
+With a free FRED API key in `FRED_API_KEY` (see fred.stlouisfed.org/docs/api/api_key.html),
+series come from the official FRED API. Without one, they come from FRED's public download, which
+often does not answer cloud servers such as Streamlit Community Cloud: the fetch then stops after
+about 20 seconds with a message that says so. On the public app the key is the server's, set by
+its maintainer; a visitor has nothing to enter.
 
 ## A synthetic asset
 

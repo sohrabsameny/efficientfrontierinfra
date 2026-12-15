@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
+
 import plotly.graph_objects as go
 import streamlit as st
 
 from efrontier import __version__
 from efrontier.assets import AssetSpec
+from efrontier.data.fred import API_KEY_ENV as FRED_API_KEY_ENV
 from efrontier.data.manual import parse_series, read_table, template_csv
 from efrontier.errors import EfrontierError
 from efrontier.plotting import DARK, LIGHT
@@ -36,6 +39,11 @@ SYMBOL_HELP = {
 ws = workspace()
 st.title("Add assets")
 st.caption(privacy_note())
+
+
+def _fred_keyless() -> bool:
+    """True when no FRED API key is set (a malformed one is reported when the fetch runs)."""
+    return not os.environ.get(FRED_API_KEY_ENV, "").strip()
 
 
 def _added(key: str, message: str) -> None:
@@ -171,6 +179,9 @@ with tab_symbol:
             else:
                 st.caption("No matches.")
     symbol = st.text_input("Symbol", key=f"mkt_symbol_{mkt_v}", help=SYMBOL_HELP[provider])
+    if provider == "fred" and _fred_keyless():
+        st.caption("No FRED API key is set (FRED_API_KEY), so FRED's keyless download is used. It often does not "
+                   "answer cloud servers; the check then stops after about 20 seconds.")
     m1, m2, m3, m4 = st.columns(4)
     mkey = m1.text_input("Key", key=f"mkt_key_{mkt_v}", placeholder="default: the symbol", max_chars=40)
     mname = m2.text_input("Name", key=f"mkt_name_{mkt_v}", placeholder="default: from the source")

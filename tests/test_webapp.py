@@ -120,6 +120,11 @@ def test_add_own_data_and_use_it(app):
     at.switch_page(state.page_path("add_assets")).run()
     _ok(at)
     assert any("FRED" in str(o) for o in at.selectbox(key="mkt_provider").options)
+    at.selectbox(key="mkt_provider").set_value("fred").run()
+    _ok(at)
+    assert any("No FRED API key is set" in c.value for c in at.caption)  # the tests run with no key
+    at.selectbox(key="mkt_provider").set_value("yahoo").run()
+    assert not any("No FRED API key is set" in c.value for c in at.caption)
     # European style: semicolons, day.month.year dates, decimal commas
     navs = [100 * 1.007**i * (1 + 0.02 * np.sin(i)) for i in range(48)]
     csv = "date;nav\n" + "\n".join(f"{d.strftime('%d.%m.%Y')};{format(v, '.2f').replace('.', ',')}"
@@ -283,3 +288,28 @@ def test_pages_with_the_shipped_catalogue(monkeypatch, tmp_path):
     _ok(at)
     shared = at.dataframe[-1].value
     assert set(keys) <= set(shared["key"]) and set(shared[shared["key"].isin(keys)]["from"]) == {"shared catalogue"}
+
+
+def test_data_source_secrets_reach_the_environment(monkeypatch, tmp_path):
+    """A FRED key saved in the app's secrets is used by the FRED source, and never shown."""
+    import os
+
+    import efrontier.webapp.state as state
+
+    key = "0123456789abcdef0123456789abcdef"  # the shape of a FRED API key, not a real one
+    monkeypatch.setattr(state, "SOURCE_FACTORY", lambda: {"yahoo": FakeYahoo()})
+    monkeypatch.setattr(state, "PUBLIC", True)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.setenv("FRED_API_KEY", "placeholder")
+    monkeypatch.delenv("FRED_API_KEY")  # unset now, and unset again after the test
+    at = AppTest.from_file(ENTRY, default_timeout=180)
+    at.secrets["FRED_API_KEY"] = key
+    at.run()
+    _ok(at)
+    assert os.environ.get("FRED_API_KEY") == key
+    at.switch_page(state.page_path("add_assets")).run()
+    at.selectbox(key="mkt_provider").set_value("fred").run()
+    _ok(at)
+    assert not any("No FRED API key is set" in c.value for c in at.caption)
+    shown = " ".join(str(getattr(e, "value", "")) for e in [*at.markdown, *at.caption, *at.text])
+    assert key not in shown

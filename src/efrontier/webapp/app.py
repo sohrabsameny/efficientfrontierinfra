@@ -7,15 +7,34 @@ Community Cloud). ``state.py`` explains the two modes.
 
 from __future__ import annotations
 
+import os
+
 import streamlit as st
 
 from efrontier import __version__
 from efrontier.catalogue import REPO_URL
 from efrontier.webapp.state import PUBLIC, page_path
 
+#: Root-level secrets that the data sources read from the environment (never an LLM key).
+SOURCE_SECRETS = ("FRED_API_KEY", "COINGECKO_API_KEY", "COINGECKO_PLAN")
+
+
+def secrets_to_environment(names=SOURCE_SECRETS) -> None:
+    """Copy data-source secrets into the environment when Streamlit has not done it already."""
+    for name in names:
+        if os.environ.get(name, "").strip():
+            continue
+        try:
+            value = st.secrets.get(name)
+        except Exception:  # noqa: BLE001 - no secrets file: nothing to copy
+            return
+        if isinstance(value, str) and value.strip():
+            os.environ[name] = value.strip()
+
 
 def main() -> None:
     st.set_page_config(page_title="Efficient frontier", page_icon=":material/show_chart:", layout="wide")
+    secrets_to_environment()
     pages = {
         "Analyse": [
             st.Page(page_path("frontier"), title="Frontier", icon=":material/show_chart:", default=True),

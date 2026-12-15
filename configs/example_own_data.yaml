@@ -1,4 +1,4 @@
-# efrontier v0.6: market assets together with a fund of your own (a synthetic monthly NAV file)
+# efrontier v0.7: market assets together with a fund of your own (a synthetic monthly NAV file)
 name: own_data_mix
 assets:
   - SPY

@@ -14,7 +14,7 @@ from efrontier.pipeline import Workspace
 
 # Variables that would point a test at your real registry and price cache, your API keys or the app mode.
 ISOLATED_ENV = ("EFRONTIER_HOME", "EFRONTIER_APP_MODE", "EFRONTIER_API_TOKEN", "EFRONTIER_LLM_API_KEY",
-                "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "COINGECKO_API_KEY", "COINGECKO_PLAN")
+                "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "COINGECKO_API_KEY", "COINGECKO_PLAN", "FRED_API_KEY")
 
 
 @pytest.fixture(autouse=True)

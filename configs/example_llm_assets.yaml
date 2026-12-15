@@ -1,4 +1,4 @@
-# efrontier v0.6: assets described in free text are identified by the LLM on first use
+# efrontier v0.7: assets described in free text are identified by the LLM on first use
 #
 # Needs ANTHROPIC_API_KEY or OPENROUTER_API_KEY in the environment (or --llm-key-prompt).
 # Each new asset is shown for confirmation (or accepted with --yes when its confidence is at

@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       provider:
-        description: "Data provider: yahoo, binance or coingecko"
+        description: "Data provider: yahoo, binance, coingecko or fred"
         required: true
         default: yahoo
       symbol:
@@ -58,6 +58,8 @@ jobs:
       - name: Check
         id: check
         continue-on-error: true
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}  # optional: FRED's keyless download hangs on GitHub runners
         run: python scripts/catalogue_bot.py check --event "$GITHUB_EVENT_PATH" --comment comment.md
       - name: Report
         if: always()
@@ -107,6 +109,8 @@ jobs:
       - name: Add to the catalogue
         id: add
         continue-on-error: true
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python scripts/catalogue_bot.py approve --event "$GITHUB_EVENT_PATH" --comment comment.md --message commit.txt
       - name: Test the catalogue
         id: test
@@ -174,4 +178,6 @@ jobs:
           gh label create approved --repo "$REPO" --color 0e8a16 --description "Maintainer: add this asset to the catalogue" --force
           gh label create added --repo "$REPO" --color 8250df --description "In the shared catalogue" --force
       - name: Try
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: python scripts/catalogue_bot.py try --provider "$PROVIDER" --symbol "$SYMBOL"
