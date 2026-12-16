@@ -12,7 +12,7 @@ Left, sharing one time axis (one column per window, oldest first):
   window's largest holding.
 * **Rebalancing**: what changed from the previous window, purchases above zero and sales below, in
   asset colours. The height above zero is the turnover.
-* **Risk-free rate**: each window's average rate, drawn only when it varies.
+* **Risk-free rate**: each window's average rate, shown only when it varies.
 * **Coverage**: a filled dot where an asset's prices cover the window, a hollow one where they do not.
 
 Right: for three long-only assets, the mix's path through the weight triangle (otherwise each
@@ -37,7 +37,7 @@ BAR = 0.40  # column width, in window slots
 INSET = 0.004  # keeps neighbouring ribbons apart, in weight units
 STEPS = 16  # points along each ribbon edge
 GUTTER = 2.3  # room right of the last column for direct labels, in window slots
-TINY = 5e-4  # weights below this are drawn as nothing
+TINY = 5e-4  # weights below this count as nothing
 CONFIG = {"displaylogo": False, "responsive": True, "modeBarButtonsToRemove": ["lasso2d", "select2d"],
           "toImageButtonOptions": {"filename": "dsr_through_time", "scale": 2}}
 

@@ -11,7 +11,7 @@ highest **deflated Sharpe ratio** (the one most likely to beat luck) and the **W
 portfolio (the best worst case over every return distribution close to the history), draws the
 robust frontier, and produces interactive and static charts with machine-readable reports. It
 also follows the highest-DSR portfolio **through time**: the same search in rolling windows over
-up to 25 years or more, drawn as one interactive atlas.
+up to 25 years or more, shown as one interactive atlas.
 
 New assets can also be described in plain words ("Emaar Properties", "the Arbitrum token"): with a
 Claude or OpenRouter key, an LLM agent identifies the instrument and the data source. Prices always

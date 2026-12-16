@@ -251,7 +251,7 @@ def test_atlas_three_assets_uses_the_weight_triangle():
     hatched = [t for t in fig.data if t.name == "Not computed"][0]
     assert list(hatched.x) == [0]
     titles = [a.text for a in fig.layout.annotations]
-    assert any(t.startswith("Risk-free rate") for t in titles)  # the rate varies, so its lane is drawn
+    assert any(t.startswith("Risk-free rate") for t in titles)  # the rate varies, so its lane is shown
     readout = fig.layout.annotations[-1].text
     assert readout.startswith("<b>2015-2017</b>") and "DSR" in readout
     assert any(t.startswith("Each asset's weight, window by window") for t in titles)

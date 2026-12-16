@@ -2,7 +2,7 @@
 
 ## v0.9 (2026-12-16)
 
-The maximum-DSR portfolio through time, drawn as one interactive atlas.
+The maximum-DSR portfolio through time, shown as one interactive atlas.
 
 - **Rolling windows.** The same maximum-DSR search in windows of 6 months, 1 year or longer, with
   the step you choose, back as far as you choose: by default 24 two-year windows a year apart,
