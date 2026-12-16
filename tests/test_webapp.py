@@ -1,6 +1,7 @@
 """Web app (Streamlit), offline: every page, adding your own data, and the public-mode key rule."""
 
 import json
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -105,6 +106,46 @@ c._dro_tab(direct, chart_data(direct), False)
     _ok(at)
     at.segmented_control(key="t_explore_mode").set_value("Risk aversion").run()
     _ok(at)
+
+
+def test_through_time_page(app):
+    import efrontier.webapp.state as state
+
+    at = app
+    at.switch_page(state.page_path("through_time")).run()
+    _ok(at)
+    assert at.title[0].value == "Through time"
+    assert at.multiselect(key="assets").value == ["SPY", "AGG", "GLD", "BTC"]  # shared with the Frontier page
+    assert any("24 windows of 2 years" in c.value for c in at.caption)
+    at.slider(key="roll_depth").set_value(5)
+    at.slider(key="roll_sims").set_value(50)
+    at.date_input(key="roll_end").set_value(date(2026, 11, 30))  # where the synthetic prices end
+    _button(at, "Compute through time").click().run()
+    _ok(at)
+    assert [m.label for m in at.metric][:4] == ["Windows computed", "Mix passes at 95% confidence",
+                                                "Change between windows", "Largest holding most often"]
+    assert at.metric[0].value == "4 of 4"
+    assert any("could not be fetched" in w.value for w in at.warning)  # no FRED offline: the fixed rate is used
+    assert len(at.get("plotly_chart")) == 1
+    pick = at.select_slider(key="rolling_pick")
+    assert pick.value == "2024-2026" and pick.options[0] == "2021-2023"
+    pick.set_value("2022-2024").run()
+    _ok(at)
+    assert any(s.value == "Window 2022-2024" for s in at.subheader)
+    assert "Deflated Sharpe ratio" in [m.label for m in at.metric]
+    # 6-month windows, a 6-month step
+    at.select_slider(key="roll_years").set_value(0.5)
+    at.select_slider(key="roll_step").set_value(0.5)
+    at.slider(key="roll_depth").set_value(2)
+    _button(at, "Compute through time").click().run()
+    _ok(at)
+    assert any("4 windows of 6 months, 6 months apart" in c.value for c in at.caption)
+    assert at.metric[0].value == "4 of 4"
+    assert at.select_slider(key="rolling_pick").value == "May 2026-Nov 2026"
+    # weekly returns in 6-month windows are too few: a warning before computing
+    at.selectbox(key="roll_freq").set_value("weekly")
+    _button(at, "Compute through time").click().run()
+    assert any("about 26 weekly returns each" in w.value for w in at.warning)
 
 
 def test_direct_inputs_page(app):

@@ -189,6 +189,15 @@ def sample_moments(x: np.ndarray, rf: float = 0.0) -> tuple[np.ndarray, np.ndarr
     return sharpe, skew, kurt
 
 
+def _sharpe_columns(x: np.ndarray) -> np.ndarray:
+    """The Sharpe ratio of each column, as ``sample_moments`` gives it, without the higher moments."""
+    t = x.shape[0]
+    mean = x.mean(axis=0)
+    m2 = np.mean((x - mean) ** 2, axis=0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(m2 > 1e-300, mean / np.sqrt(m2 * t / (t - 1.0)), np.nan)
+
+
 # --------------------------------------------------------------------------- settings and benchmark
 
 
@@ -398,16 +407,19 @@ def simulate_sr0(excess: np.ndarray, constraints: Constraints, simulations: int 
     backups = [w for w in (*random_weights(constraints, 300, seed=seed), np.full(n, 1.0 / n), *np.eye(n))
                if constraints.max_violation(w) <= 1e-9]
     backup = np.array(backups) if backups else np.empty((0, n))
+    # The backups' returns on the original rows: a resample only picks rows of this matrix.
+    backup_returns = null @ backup.T if len(backup) else None
     best = np.empty(simulations)
     for b in range(simulations):
-        sample = null[rng.integers(0, t, t)]
+        rows = rng.integers(0, t, t)
+        sample = null[rows]
         w = solver.solve(sample.mean(axis=0), np.cov(sample, rowvar=False, ddof=1))
         if w is not None and np.isfinite(w).all():
             x = sample @ w
             sd = x.std(ddof=1)
             best[b] = x.mean() / sd if sd > 0 else 0.0
-        elif len(backup):
-            sr, _, _ = sample_moments(sample @ backup.T)
+        elif backup_returns is not None:
+            sr = _sharpe_columns(backup_returns[rows])
             best[b] = float(np.nanmax(sr)) if np.isfinite(sr).any() else 0.0
         else:
             best[b] = 0.0

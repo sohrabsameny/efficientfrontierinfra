@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.9 (2026-12-16)
+
+The maximum-DSR portfolio through time, drawn as one interactive atlas.
+
+- **Rolling windows.** The same maximum-DSR search in windows of 6 months, 1 year or longer, with
+  the step you choose, back as far as you choose: by default 24 two-year windows a year apart,
+  from 2001-2003 to 2024-2026. Windows under 2 years are labelled with months ("Jun 2026-Dec
+  2026"), and the page warns when a window would hold fewer returns than an estimate needs.
+  Each window uses its own prices, its own no-skill benchmark and, by default, its own average
+  3-month T-bill rate (FRED `DTB3`); assets join the windows their prices cover. In the web app
+  (**Through time**, under Analyse), on the command line (`efrontier rolling`) and in the REST API
+  (`POST /rolling`).
+- **The DSR allocation atlas.** One figure with linked panels on a shared time axis:
+  - a river of each window's weights, with ribbons that follow every asset from one window to the
+    next, and hatched columns where a window could not be computed;
+  - a curve of each asset's weight across the windows, from a common zero, with a gap where the
+    asset had no prices;
+  - a lollipop of each window's DSR against the confidence line, filled when it passes and in the
+    colour of the window's largest holding;
+  - what was bought and sold between windows, with the average change;
+  - the risk-free rate, and which assets had prices in each window.
+
+  Beside them, the mix's path through the weight triangle for three assets (thicker and darker
+  towards recent windows, larger for a higher DSR), or through risk and return otherwise, and each
+  asset's weight in every window with its middle half and average. Play walks a highlight through
+  the windows across all panels; the slider and the page's window picker choose one.
+- **Details and downloads.** Any window's weights, DSR, realised Sharpe ratio against luck alone,
+  return, volatility and risk-free rate; every window as a table; a self-contained HTML page (light
+  and dark), CSV and JSON. The CLI writes the same three files, with the version in their names.
+- **Faster DSR.** The no-skill simulation reuses one matrix of fallback portfolio returns instead
+  of recomputing it, with higher moments it did not need, on every resample: the same SR₀ to
+  twelve decimals, about three times faster (0.25 s instead of 0.7 s for a two-year daily window of
+  three assets).
+- **Docs.** *Through time* in the method notes: which assets take part, the risk-free rate, SR₀ per
+  window, and how to read overlapping windows and many looks.
+
 ## v0.8 (2026-12-16)
 
 A realistic USD6, a real asset close to it, and assets grouped by category.

@@ -38,6 +38,7 @@ def main() -> None:
     pages = {
         "Analyse": [
             st.Page(page_path("frontier"), title="Frontier", icon=":material/show_chart:", default=True),
+            st.Page(page_path("through_time"), title="Through time", icon=":material/timeline:"),
             st.Page(page_path("inputs"), title="Direct inputs", icon=":material/tune:"),
         ],
         "Assets": [

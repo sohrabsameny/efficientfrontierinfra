@@ -15,6 +15,7 @@ Endpoints
     POST   /frontier?format=json   run a configuration (same schema as the YAML files):
                                    json, html, or png with
                                    ?chart=frontier|weights|risk|correlation|history|dsr|dro|robust_frontier
+    POST   /rolling?format=json    the maximum-DSR portfolio in rolling windows: json, or html (the atlas)
 
 The LLM key travels in the ``X-LLM-API-Key`` header (optional ``X-LLM-Provider``, ``X-LLM-Model``)
 and is used for that request only. Without the header the server's own environment variables
@@ -28,6 +29,7 @@ import base64
 import binascii
 import hmac
 import os
+from datetime import date
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -97,6 +99,17 @@ class ManualAssetRequest(BaseModel):
         if (self.csv is None) == (self.file_base64 is None):
             raise ValueError("send either csv (text) or file_base64 (with filename)")
         return self
+
+
+class RollingRequest(BaseModel):
+    """``config`` gives the assets (registry keys or provider:symbol), estimation, limits and DSR settings."""
+
+    config: RunConfig
+    window_years: float = Field(2.0, gt=0, le=20)
+    step_years: float = Field(1.0, gt=0, le=20)
+    span_years: float = Field(25.0, gt=0, le=60)
+    risk_free_rate: Literal["tbill", "fixed"] = "tbill"
+    end: date | None = None
 
 
 def create_app(workspace: Workspace | None = None) -> FastAPI:
@@ -242,6 +255,18 @@ def create_app(workspace: Workspace | None = None) -> FastAPI:
                 detail = "no robust frontier for this run: " + (" ".join(result.dro.notes) or "it is switched off")
             raise HTTPException(status_code=422, detail=detail)
         return Response(content=content, media_type="image/png")
+
+    @app.post("/rolling", dependencies=[Depends(auth)])
+    def rolling(req: RollingRequest, format: str = Query("json", pattern="^(json|html)$")):
+        from .atlas import atlas_html
+        from .rolling import RollingSettings, rolling_dsr
+
+        settings = RollingSettings(years=req.window_years, step=req.step_years, depth=req.span_years,
+                                   rf=req.risk_free_rate)
+        result = rolling_dsr(req.config, workspace=ws(), settings=settings, end=req.end)
+        if format == "html":
+            return HTMLResponse(atlas_html(result, plotlyjs="cdn"))
+        return result.to_dict()
 
     return app
 

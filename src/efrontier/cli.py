@@ -2,6 +2,7 @@
 
     efrontier frontier SPY AGG GLD BTC --rf 0.04          quick frontier for a list of assets
     efrontier run configs/example.yaml                    full run from a config file
+    efrontier rolling SPY AGG GLD --window 2 --years 25    maximum-DSR mix in rolling windows
     efrontier assets import MYFUND my_fund.csv            add your own price or return series
     efrontier assets template --values returns_pct        print a CSV template to fill in
     efrontier assets add "Emaar Properties"               resolve a new asset with the LLM
@@ -295,6 +296,78 @@ def cmd_frontier(args) -> int:
     return _execute(parse_config(raw), args, Path.cwd())
 
 
+def cmd_rolling(args) -> int:
+    from .atlas import atlas_html
+    from .config import DSRConfig, parse_config
+    from .dsr import probability
+    from .rolling import RollingSettings, rolling_dsr, years_text
+
+    if args.rf.strip().lower() in ("tbill", "t-bill"):
+        rf_mode, rf = "tbill", args.fixed_rf
+    else:
+        try:
+            rf_mode, rf = "fixed", float(args.rf)
+        except ValueError:
+            raise InputError(f"--rf must be 'tbill' or a number such as 0.04, not '{args.rf}'") from None
+    dsr = {"enabled": True, "search": "all"}
+    for flag, key in (("dsr_sr0", "sr0_from"), ("dsr_trials", "trials"), ("dsr_variance", "trials_variance"),
+                      ("dsr_confidence", "confidence"), ("dsr_search", "search"), ("dsr_simulations", "simulations")):
+        value = getattr(args, flag, None)
+        if value is not None:
+            dsr[key] = value
+    raw: dict = {
+        "name": "rolling",
+        "assets": list(args.assets),
+        "risk_free_rate": rf,
+        "period": {"lookback_years": args.years, **({"end": args.end.isoformat()} if args.end else {})},
+        "estimation": {"frequency": args.frequency, "covariance": args.covariance, "mean": args.mean},
+        "constraints": {"short_selling": args.short},
+        "analysis": {"dsr": _validated(DSRConfig, dsr, "--dsr-*").model_dump(), "dro": {"enabled": False}},
+        "data": {"base_currency": None if args.currency.lower() == "none" else args.currency, "refresh": args.refresh},
+    }
+    if args.max_weight is not None:
+        raw["constraints"]["default_bounds"] = [-args.max_weight if args.short else 0.0, args.max_weight]
+    config = parse_config(raw)
+    settings = RollingSettings(years=args.window, step=args.step, depth=args.years, rf=rf_mode)
+
+    def progress(i: int, n: int, label: str) -> None:
+        if i < n:
+            _progress(f"window {i + 1} of {n}: {label}")
+
+    result = rolling_dsr(config, workspace=_workspace(args), settings=settings, end=args.end, progress=progress)
+    out = Path(args.out or "runs")
+    out.mkdir(parents=True, exist_ok=True)
+    stem = f"rolling_{result.windows[-1].end.isoformat()}_v{__version__}"  # the version has a dot: no with_suffix
+    written = [out / f"{stem}.csv", out / f"{stem}.json"]
+    result.frame().to_csv(written[0], index=False)
+    written[1].write_text(json.dumps(result.to_dict(), indent=2), encoding="utf-8")
+    if not args.no_html:
+        written.append(out / f"{stem}.html")
+        written[-1].write_text(atlas_html(result), encoding="utf-8")
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=2))
+        return 0
+    print(f"\nMaximum-DSR mix through time: {', '.join(result.assets)}")
+    print(f"Windows of {years_text(args.window)}, {years_text(args.step)} apart, back {args.years:g} years; "
+          f"risk-free rate: {result.rf_source}\n")
+    turnover = result.turnover()
+    for w, t in zip(result.windows, turnover):
+        if not w.ok:
+            print(f"  {w.label:<17} not computed: {w.error}")
+            continue
+        mix = ", ".join(f"{k} {w.weights[k]:.0%}" for k in sorted(w.weights, key=lambda k: -w.weights[k])
+                        if abs(w.weights[k]) >= 0.005)
+        verdict = "passes" if w.passes else "      "
+        change = "" if t is None else f"  change {t:.0%}"
+        print(f"  {w.label:<17} DSR {probability(w.dsr):>6} {verdict}  {mix}{change}")
+    for note in result.warnings:
+        print(f"\nwarning: {note}")
+    print(f"\n{result.summary()}.")
+    for path in written:
+        print(f"  wrote {path}")
+    return 0
+
+
 def cmd_assets(args) -> int:
     from .assets import AssetSpec
 
@@ -544,6 +617,37 @@ def build_parser() -> argparse.ArgumentParser:
     _add_output_args(p)
     _add_llm_args(p)
     p.set_defaults(func=cmd_frontier)
+
+    p = sub.add_parser("rolling", help="maximum-DSR portfolio in rolling windows, with an interactive atlas")
+    p.add_argument("assets", nargs="+", help="registry keys, aliases or provider:symbol (no LLM here)")
+    p.add_argument("--window", type=float, default=2.0,
+                   help="window length in years: 0.5 for six months, 1 for a year (default 2)")
+    p.add_argument("--step", type=float, default=1.0, help="years between window ends, such as 0.5 (default 1)")
+    p.add_argument("--years", type=float, default=25.0, help="how far back the oldest window starts (default 25)")
+    p.add_argument("--end", type=date.fromisoformat, help="end of the newest window (default today)")
+    p.add_argument("--rf", default="tbill",
+                   help="'tbill' (each window's average 3-month T-bill rate from FRED, the default) or a fixed "
+                        "annualised rate such as 0.04")
+    p.add_argument("--fixed-rf", type=float, default=0.04,
+                   help="the rate used where the T-bill rate is missing (default 0.04)")
+    p.add_argument("--frequency", choices=["daily", "weekly", "monthly"], default="daily")
+    p.add_argument("--mean", choices=["historical", "ewma"], default="historical")
+    p.add_argument("--covariance", choices=["sample", "ledoit_wolf", "ewma"], default="ledoit_wolf")
+    p.add_argument("--short", action="store_true", help="allow short selling")
+    p.add_argument("--max-weight", type=float, help="cap on each asset's weight")
+    p.add_argument("--currency", default="USD", help="base currency, or 'none' to skip conversion")
+    g = p.add_argument_group("deflated Sharpe ratio")
+    g.add_argument("--dsr-sr0", choices=["simulated", "assets", "effective_assets"])
+    g.add_argument("--dsr-trials", type=float, metavar="N")
+    g.add_argument("--dsr-variance", type=float, metavar="V")
+    g.add_argument("--dsr-simulations", type=int, metavar="B", help="no-skill resamples per window (200)")
+    g.add_argument("--dsr-confidence", type=float, metavar="C", help="confidence level, default 0.95")
+    g.add_argument("--dsr-search", choices=["all", "frontier"])
+    p.add_argument("--out", help="output folder (default ./runs)")
+    p.add_argument("--refresh", action="store_true", help="ignore the price cache")
+    p.add_argument("--no-html", action="store_true", help="skip the interactive HTML page")
+    p.add_argument("--json", action="store_true", help="print the JSON result instead of a summary")
+    p.set_defaults(func=cmd_rolling)
 
     p = sub.add_parser("assets", help="manage the asset registry")
     asub = p.add_subparsers(dest="assets_cmd", required=True)

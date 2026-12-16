@@ -132,6 +132,49 @@ returns, skewness −3, kurtosis 10, V = 0.5): with its closed form, DSR = 0.900
 0.9505 for N = 46. The **Deflated Sharpe** tab charts the DSR and PSR(0) of every frontier
 portfolio against the confidence level and lists them for the key portfolios.
 
+## Through time: the maximum-DSR mix in rolling windows
+
+The **Through time** page (and `efrontier rolling`, `POST /rolling`) repeats the maximum-DSR search
+in rolling windows: by default 2 years long, a year apart, the oldest starting 25 years before the
+end date, which makes 24 windows from 2001-2003 to 2024-2026. Each window is computed from its own
+prices alone, with the same estimators, limits and DSR settings as a single run; its weights are the
+best mix in hindsight over that window, not a forecast.
+
+* **Window length.** 6 months, 1 year, 2 years or longer; windows and steps that are whole months
+  follow the calendar (a 6-month window ending on 16 December starts on 16 June). Windows shorter
+  than 2 years, and steps that are not whole years, are labelled with months ("Jun 2026-Dec 2026").
+  A short window holds few returns: about 126 daily returns in 6 months but only 26 weekly ones,
+  below the 30 an estimate needs, so use daily returns there. Fewer returns also mean a lower DSR
+  for the same Sharpe ratio, and a mix that moves more from one window to the next.
+* **Which assets take part.** An asset joins a window when its prices start by the window's start
+  (give or take a month, or a twentieth of the window when that is shorter: 9 days for 6 months) and
+  run into its second half; otherwise it is *not listed* there and the window is computed without
+  it. A window needs two assets. A group limit that names an unlisted asset is left out of that
+  window, with a note.
+* **Risk-free rate.** Each window's average 3-month Treasury bill rate (FRED `DTB3`, secondary
+  market), or one fixed rate. Over 25 years the bill rate ran from almost zero (2009-2015, 2020-2021)
+  to above 5%, and the maximum-Sharpe and maximum-DSR mixes move with it: in 2011-2013, with SPY,
+  VBMFX and gold futures, the maximum-Sharpe mix was all SPY at a 4% rate but 37% SPY and 63% VBMFX
+  at that window's actual 0.07%. If FRED cannot be reached, the fixed rate is used everywhere, with
+  a warning.
+* **SR₀ per window.** The no-skill benchmark is simulated afresh in every window, from that window's
+  returns and the assets listed there, so a window with fewer assets or calmer markets has a lower
+  bar. With 200 resamples a two-year daily window takes under a second.
+* **Change between windows** is half the sum of the absolute weight changes, the share of the
+  portfolio traded to move from one window's mix to the next (0 for the same mix, 1 for a complete
+  switch).
+
+Reading it with care:
+
+* **Neighbouring windows overlap.** With 2-year windows a year apart, each shares half its returns
+  with the next, so neighbouring mixes and DSRs are not independent evidence.
+* **Many looks.** The DSR deflates for the search inside a window, not for looking at 24 windows:
+  at 95% confidence, about one window in twenty can pass by chance even when nothing has skill.
+  A long run of passing windows means more than a scattered few.
+* **Hindsight.** Each mix is the best for its own past. How a mix chosen at a window's end would
+  have done in the following year is a different question (an out-of-sample backtest), which this
+  view does not answer.
+
 ## Wasserstein DRO: the best worst case
 
 The history is one sample of returns, and the optimiser trusts it completely. **Distributionally
