@@ -37,6 +37,7 @@ BAR = 0.40  # column width, in window slots
 INSET = 0.004  # keeps neighbouring ribbons apart, in weight units
 STEPS = 16  # points along each ribbon edge
 GUTTER = 2.3  # room right of the last column for direct labels, in window slots
+HEADER = 22  # px between the top row's titles and the plots, for the highlighted window's readout
 TINY = 5e-4  # weights below this count as nothing
 CONFIG = {"displaylogo": False, "responsive": True, "modeBarButtonsToRemove": ["lasso2d", "select2d"],
           "toImageButtonOptions": {"filename": "dsr_through_time", "scale": 2}}
@@ -204,17 +205,16 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
         "rf": f"Risk-free rate: {result.rf_source}",
         "coverage": "Price history: filled where the asset covers the window",
     }
-    journey_title = ("Path of the mix through the weight triangle" if simplex
-                     else "Each window's mix: return (up) against volatility")
+    journey_title = "Path of the mix" if simplex else "Return against volatility"  # short: the column is narrow
     for r, lane in enumerate(lanes):
         titles.append(lane_titles[lane])
         if r == 0:
             titles.append(journey_title)
         elif r == 2:
-            titles.append("Weights across windows (dot = average)")
+            titles.append("Weights across windows")
     plot_h = sum(lane_px[lane] for lane in lanes)
     spacing_px = 46
-    height = plot_h + spacing_px * (len(lanes) - 1) + 78 + 132
+    height = plot_h + spacing_px * (len(lanes) - 1) + 78 + HEADER + 132
     fig = make_subplots(
         rows=len(lanes), cols=2, specs=specs, subplot_titles=titles, column_widths=[0.71, 0.29],
         row_heights=[lane_px[lane] for lane in lanes], horizontal_spacing=0.075,
@@ -521,6 +521,8 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
     for a in fig.layout.annotations:
         if a.text in titles:
             a.update(font=dict(size=12.5, color=ink), xanchor="left", x=_title_x(fig, a))
+            if a.text in (titles[0], journey_title):  # the top row's titles sit above the readout line
+                a.update(yshift=HEADER)
 
     if simplex:  # room for the corner titles, once the subplot title has its place
         dx = fig.layout.ternary.domain.x
@@ -531,8 +533,8 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
     fig.update_layout(
         template="none", height=height, font=dict(family=FONT, color=ink, size=12), barmode="relative", bargap=0,
         paper_bgcolor=surface, plot_bgcolor=surface, hovermode="closest", hoverlabel=hover_bg,
-        margin=dict(l=58, r=24, t=78, b=132),
-        legend=dict(orientation="h", x=0, xanchor="left", y=1 + 34 / plot_h, yanchor="bottom", traceorder="normal",
+        margin=dict(l=58, r=24, t=78 + HEADER, b=132),
+        legend=dict(orientation="h", x=0, xanchor="left", y=1 + (34 + HEADER) / plot_h, yanchor="bottom", traceorder="normal",
                     itemclick=False, itemdoubleclick=False, font=dict(size=11, color=ink2)),
         shapes=[_band(sel, bottom_y[0], river_y[1], ink)],
         annotations=static + [_readout(s, windows, sel, ink, ink2)],
@@ -604,8 +606,9 @@ def _readout(s: _Series, windows: Sequence[WindowResult], i: int, ink: str, ink2
                 f"DSR {probability(w.dsr)}, {verdict}")
     else:
         text = f"<b>{_esc(w.label)}</b>   not computed: {_esc(w.error or '')}"
-    return dict(text=text, xref="x domain", yref="y domain", x=1, y=1.0, xanchor="right", yanchor="bottom",
-                yshift=6, showarrow=False, font=dict(size=12, color=ink), name="readout")
+    # its own line under the river's title, so it never runs into the title on a narrow screen
+    return dict(text=text, xref="x domain", yref="y domain", x=0, y=1.0, xanchor="left", yanchor="bottom",
+                yshift=4, showarrow=False, font=dict(size=12, color=ink), name="readout")
 
 
 def _dsr_ring(go, windows: Sequence[WindowResult], i: int, ink: str):

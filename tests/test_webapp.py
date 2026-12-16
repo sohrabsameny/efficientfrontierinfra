@@ -12,6 +12,7 @@ pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 from conftest import FakeYahoo  # noqa: E402
+from efrontier import __version__  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 ENTRY = str(ROOT / "streamlit_app.py")
@@ -117,6 +118,7 @@ def test_through_time_page(app):
     assert at.title[0].value == "Through time"
     assert at.multiselect(key="assets").value == ["SPY", "AGG", "GLD", "BTC"]  # shared with the Frontier page
     assert any("24 windows of 2 years" in c.value for c in at.caption)
+    assert any(c.value.startswith(f"efrontier v{__version__}") for c in at.caption)  # the footer, before computing
     at.slider(key="roll_depth").set_value(5)
     at.slider(key="roll_sims").set_value(50)
     at.date_input(key="roll_end").set_value(date(2026, 11, 30))  # where the synthetic prices end
@@ -133,6 +135,7 @@ def test_through_time_page(app):
     _ok(at)
     assert any(s.value == "Window 2022-2024" for s in at.subheader)
     assert "Deflated Sharpe ratio" in [m.label for m in at.metric]
+    assert any(m.value.startswith("- **River**") for m in at.markdown)  # the reading guide is a list, not code
     # 6-month windows, a 6-month step
     at.select_slider(key="roll_years").set_value(0.5)
     at.select_slider(key="roll_step").set_value(0.5)

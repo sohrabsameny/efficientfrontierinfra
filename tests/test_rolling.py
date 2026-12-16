@@ -290,7 +290,7 @@ def test_atlas_many_assets_fold_and_use_risk_return():
     assert "Other (3)" in names and len([n for n in names if n.startswith("A")]) == 7
     titles = [a.text for a in fig.layout.annotations]
     assert not any(t.startswith("Risk-free rate") for t in titles)  # a fixed rate gets no lane
-    assert "Each window's mix: return (up) against volatility" in titles
+    assert "Return against volatility" in titles
 
 
 def test_atlas_short_positions_and_edge_cases():
