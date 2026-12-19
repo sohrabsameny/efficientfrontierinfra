@@ -1,4 +1,4 @@
-# efrontier v0.10: efficient frontier infrastructure
+# efrontier v0.11: efficient frontier infrastructure
 
 [![tests](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml/badge.svg)](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml)
 
@@ -131,18 +131,18 @@ Each run writes a timestamped folder under `runs/` (the version is in every file
 
 | File | Content |
 | --- | --- |
-| `frontier_v0.10.html` | Interactive report with every chart and table (light and dark themes, works offline) |
-| `frontier_v0.10.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
-| `dsr_v0.10.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
-| `dro_v0.10.png`, `robust_frontier_v0.10.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
-| `weights_v0.10.png`, `risk_v0.10.png` | Weights and risk contributions along the efficient frontier |
-| `correlation_v0.10.png` | Correlation heatmap |
-| `history_v0.10.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
-| `frontier_points_v0.10.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
-| `portfolios_v0.10.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
-| `dro_path_v0.10.csv`, `robust_frontier_v0.10.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
-| `asset_inputs_v0.10.csv`, `correlation_v0.10.csv`, `growth_v0.10.csv` | Inputs and statistics per asset, correlations, growth paths |
-| `report_v0.10.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
+| `frontier_v0.11.html` | Interactive report with every chart and table (light and dark themes, works offline) |
+| `frontier_v0.11.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
+| `dsr_v0.11.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
+| `dro_v0.11.png`, `robust_frontier_v0.11.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
+| `weights_v0.11.png`, `risk_v0.11.png` | Weights and risk contributions along the efficient frontier |
+| `correlation_v0.11.png` | Correlation heatmap |
+| `history_v0.11.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
+| `frontier_points_v0.11.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
+| `portfolios_v0.11.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
+| `dro_path_v0.11.csv`, `robust_frontier_v0.11.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
+| `asset_inputs_v0.11.csv`, `correlation_v0.11.csv`, `growth_v0.11.csv` | Inputs and statistics per asset, correlations, growth paths |
+| `report_v0.11.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
 
 ## Your own data
 

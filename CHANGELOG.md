@@ -1,16 +1,29 @@
 # Changelog
 
+## v0.11 (2026-12-19)
+
+The jump-model regimes follow the published method more closely. On real prices the v0.10 defaults
+switched regime several times a year, where the paper reports fewer than one switch a year at its
+usual penalties.
+
+- **Features.** The paper's three, from each asset's daily return over cash: the downside deviation
+  (half-life 10 days) and the Sortino ratio (half-lives 20 and 60 days), in place of v0.10's nine.
+- **Penalty.** Chosen by default at each refit from 5, 15, 35, 70 and 150 by the Sharpe ratio of the
+  in/out rule over the last four training years (the later half of a shorter window), one day's
+  delay included, as the paper's time-series cross-validation chooses it. The five tries count in
+  the DSR. When no value can be validated the fixed penalty (50) is kept, not the smallest.
+- **DSR shown with a decimal** when it rounds to the confidence line without passing (94.9%, not 95%).
+
 ## v0.10 (2026-12-19)
 
 Six methods beside the frontier, the first six of a ranked review of published evidence on which
 methods raise returns, each a backtest after trading costs against a benchmark of its own.
 
 - **Jump-model regimes** (Nystrup et al. 2020; Shu, Yu and Mulvey 2024). Each asset's bull and bear
-  regimes from a two-state statistical jump model on the paper's downside deviation and Sortino
-  features, refitted yearly and labelled walk-forward (each day from the days up to it), with the
-  jump penalty chosen at each refit by the Sharpe ratio of the in/out rule over the last four
-  training years; an overlay holds an asset's base weight while it is bullish and cash otherwise, a
-  day after the signal.
+  regimes from a two-state statistical jump model on nine downside-risk features, refitted yearly and
+  labelled walk-forward (each day from the days up to it), optionally choosing the jump penalty at
+  each refit; an overlay holds an asset's base weight while it is bullish and cash otherwise, a day
+  after the signal.
 - **Tax-loss harvesting** (Chaudhuri, Burnham and Lo 2020). Tax lots from an initial sum and monthly
   contributions; a lot is harvested when its credit pays for selling it and buying it back, with
   short- and long-term rates and the wash-sale rule; tax alpha after the final sale and before it.
