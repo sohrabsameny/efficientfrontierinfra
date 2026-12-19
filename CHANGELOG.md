@@ -6,10 +6,11 @@ Six methods beside the frontier, the first six of a ranked review of published e
 methods raise returns, each a backtest after trading costs against a benchmark of its own.
 
 - **Jump-model regimes** (Nystrup et al. 2020; Shu, Yu and Mulvey 2024). Each asset's bull and bear
-  regimes from a two-state statistical jump model on nine downside-risk features, refitted yearly and
-  labelled walk-forward (each day from the days up to it), optionally choosing the jump penalty at
-  each refit; an overlay holds an asset's base weight while it is bullish and cash otherwise, a day
-  after the signal.
+  regimes from a two-state statistical jump model on the paper's downside deviation and Sortino
+  features, refitted yearly and labelled walk-forward (each day from the days up to it), with the
+  jump penalty chosen at each refit by the Sharpe ratio of the in/out rule over the last two
+  training years; an overlay holds an asset's base weight while it is bullish and cash otherwise, a
+  day after the signal.
 - **Tax-loss harvesting** (Chaudhuri, Burnham and Lo 2020). Tax lots from an initial sum and monthly
   contributions; a lot is harvested when its credit pays for selling it and buying it back, with
   short- and long-term rates and the wash-sale rule; tax alpha after the final sale and before it.

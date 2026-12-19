@@ -35,7 +35,7 @@ MAX_LIST = 20
 #: Allowed range of each setting (a list's every value, a mapping's every value), by name, for all methods.
 BOUNDS = {
     "penalty": (0.0, 1e6), "penalties": (0.0, 1e6), "train_years": (1.0, 60.0), "min_train_years": (0.5, 60.0),
-    "validation_years": (0.25, 20.0), "refit_months": (1, 120), "delay": (0, 21), "halflives": (1, 2520),
+    "validation_years": (0.25, 20.0), "refit_months": (1, 120), "delay": (0, 21), "downside_halflife": (1, 2520), "sortino_halflives": (1, 2520),
     "asset_costs": (0.0, 1000.0), "multiplier": (0.0, 1000.0), "sweep": (0.0, 1000.0), "risk_aversion": (0.01, 1000.0),
     "lookback_days": (21, 2520), "initial": (0.0, 1e12), "monthly": (0.0, 1e12), "short_rate": (0.0, 1.0),
     "long_rate": (0.0, 1.0), "long_after_days": (0, 3650), "threshold": (0.0, 0.99), "lookbacks": (2, 2520),

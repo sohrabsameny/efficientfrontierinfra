@@ -17,6 +17,7 @@ from efrontier.config import parse_config
 from efrontier.data.base import utc_today
 from efrontier.errors import EfrontierError
 from efrontier.methods import METHODS, ORDER, MethodResult, base_weights, run_all, run_method
+from efrontier.methods.common import dsr_text
 from efrontier.plotting import SLOTS_DARK, SLOTS_LIGHT
 from efrontier.webapp.components import dark_mode
 from efrontier.webapp.state import DEFAULT_ASSETS, page_path, workspace
@@ -191,7 +192,7 @@ def show(key: str, result: MethodResult, extra=None, how_to_read: str = "") -> N
                   help=f"Tax credits {a.get('tax_credits') or 0:,.0f}, reinvested as they arose")
     else:
         dsr = g.get("dsr")
-        c2.metric("More than luck?", "n/a" if dsr is None else f"DSR {dsr:.0%}",
+        c2.metric("More than luck?", "n/a" if dsr is None else f"DSR {dsr_text(dsr, g.get('confidence', 0.95))}",
                   help="Deflated Sharpe ratio of the daily gain over the benchmark, deflated for the "
                        f"{g.get('trials', 1)} variant(s) tried; it passes at {g.get('confidence', 0.95):.0%}")
         ir = g.get("information_ratio")

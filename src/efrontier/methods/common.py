@@ -295,11 +295,18 @@ def verdict(test: dict, gain: float | None = None) -> str:
     dsr = test.get("dsr")
     if dsr is None:
         return "too little data to test the gain"
+    confidence = test.get("confidence", 0.95)
     if (gain if gain is not None else test.get("active_return") or 0.0) < 0:
-        return f"it trails its benchmark (DSR {dsr:.0%})"
+        return f"it trails its benchmark (DSR {dsr_text(dsr, confidence)})"
     if test.get("passes"):
-        return f"the gain is more than luck (DSR {dsr:.0%})"
-    return f"the gain could be luck (DSR {dsr:.0%}, needs {test.get('confidence', 0.95):.0%})"
+        return f"the gain is more than luck (DSR {dsr_text(dsr, confidence)})"
+    return f"the gain could be luck (DSR {dsr_text(dsr, confidence)}, needs {confidence:.0%})"
+
+
+def dsr_text(dsr: float, confidence: float = 0.95) -> str:
+    """A DSR as a percentage, with a decimal when whole percents would hide which side of the line it is on."""
+    whole = f"{dsr:.0%}"
+    return f"{dsr:.1%}" if whole == f"{confidence:.0%}" and dsr < confidence else whole
 
 
 # --------------------------------------------------------------------------- result

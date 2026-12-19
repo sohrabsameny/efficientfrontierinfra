@@ -261,17 +261,20 @@ and shows one card each. They share these rules:
   compare a method with its benchmark rather than reading either absolute number.
 
 **Jump-model regimes** (Nystrup, Lindström and Madsen, 2020; Shu, Yu and Mulvey, 2024). From each
-asset's daily return over cash it takes nine features: the exponentially weighted mean, log
-downside deviation and Sortino ratio at half-lives of 5, 10 and 21 days, standardised on the
-training years. A two-state jump model labels every day by minimising
+asset's daily return over cash it takes the paper's three features: the exponentially weighted
+downside deviation (half-life 10 days) and Sortino ratio (half-lives 20 and 60 days), standardised
+on the training years. A two-state jump model labels every day by minimising
 Σ_t ‖z_t − θ_{s_t}‖² + λ × (number of switches): Viterbi for the states given the two centres, the
 centres given the states, from four starts. The bull state is the one with the higher mean return
 over cash. The model is refitted every 12 months on the previous 8 years (at least 3), and between
-refits each day is labelled from the days up to it alone: the end of the cheapest path so far. With
-**Choose the penalty at each refit**, λ is the value of 10, 25, 50 or 100 whose in/out rule had the
-best Sharpe ratio over the last 2 training years. The overlay holds each asset's base weight while
-it is bullish and cash while it is bearish, a day after the signal, and rebalances monthly; the
-benchmark holds the base weights, rebalanced monthly.
+refits each day is labelled from the days up to it alone: the end of the cheapest path so far. At
+each refit λ is the value of 5, 15, 35, 70 or 150 whose in/out rule had the best Sharpe ratio over
+the last 2 training years, one day's delay included, as the paper chooses it by time-series
+cross-validation (it validates over 8 years with 12-year training windows; the shorter defaults
+here fit the history that most sets of assets share). Turn **Choose the penalty at each refit** off
+to fix λ. The overlay holds each asset's base weight while it is bullish and cash while it is
+bearish, a day after the signal, and rebalances monthly; the benchmark holds the base weights,
+rebalanced monthly.
 
 **Tax-loss harvesting** (Chaudhuri, Burnham and Lo, 2020; Khang, Paradise and Dickson, 2021). On
 month-end prices, an initial sum and monthly contributions buy the base mix as tax lots. Each month

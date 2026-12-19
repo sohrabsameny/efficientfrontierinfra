@@ -16,7 +16,7 @@ from efrontier.config import parse_config
 from efrontier.data.base import PriceSeries
 from efrontier.errors import InputError
 from efrontier.methods import METHODS, ORDER, base_weights, describe, load_market, make_settings, run_all, run_method
-from efrontier.methods.common import gain_test, schedule, simulate, verdict
+from efrontier.methods.common import dsr_text, gain_test, schedule, simulate, verdict
 from efrontier.methods.costs import CostSettings, rolling_cost_drag
 from efrontier.methods.dfl import decision_cost, fit
 from efrontier.methods.diversity import DiversitySettings, diversity_weights
@@ -95,11 +95,13 @@ def test_gain_test_and_verdict():
     many = gain_test(bench + 0.00005 + rng.normal(0, 0.001, len(idx)), bench, trials=100)
     assert not many["passes"] and "could be luck" in verdict(many)
     assert verdict(gain_test(bench.iloc[:10], bench.iloc[:10])) == "too little data to test the gain"
+    assert dsr_text(0.949) == "94.9%" and dsr_text(0.951) == "95%" and dsr_text(0.42) == "42%"
 
 
 def test_make_settings_converts_and_checks():
-    s = make_settings("regimes", {"penalty": "25", "penalties": "10,25", "halflives": [5, 21], "delay": 0})
-    assert s.penalty == 25.0 and s.penalties == (10.0, 25.0) and s.halflives == (5, 21) and s.trials == 2
+    s = make_settings("regimes", {"penalty": "25", "penalties": "10,25", "sortino_halflives": [5, 21], "delay": 0})
+    assert s.penalty == 25.0 and s.penalties == (10.0, 25.0) and s.sortino_halflives == (5, 21) and s.trials == 2
+    assert make_settings("regimes", {"penalties": ""}).trials == 1  # an empty grid: the fixed penalty
     d = make_settings("diversity", {"caps": "SPY:50,AGG:20", "p": "-0.5"})
     assert d.caps == {"SPY": 50.0, "AGG": 20.0} and d.p == -0.5
     assert make_settings("diversity", {"caps": "none"}).caps is None
@@ -118,7 +120,7 @@ def test_describe_lists_every_method_with_its_evidence():
     d = describe()
     assert [m["key"] for m in d] == list(ORDER)
     assert all(m["evidence"] and m["evidence"][0]["url"].startswith("https://doi.org/") for m in d)
-    assert d[0]["settings"]["penalties"] == {"default": [], "type": "list of number"}
+    assert d[0]["settings"]["penalties"] == {"default": [5.0, 15.0, 35.0, 70.0, 150.0], "type": "list of number"}
     json.dumps(d)
 
 
@@ -152,7 +154,8 @@ def test_jump_model_recovers_persistent_regimes():
 
 def test_regimes_run(market):
     r = run_method("regimes", None, None, make_settings("regimes", {"train_years": 4, "years": 9}), market=market)
-    assert set(r.strategies) == {"Regime overlay", "Base portfolio"}
+    assert set(r.strategies) == {"Regime overlay", "Base portfolio"} and r.gain["trials"] == 5
+    assert r.tables["assets"]["penalty"].between(5, 150).all()  # the median of the penalties chosen
     assert list(r.tables["assets"]["asset"]) == ["SPY", "AGG", "GLD"]
     assert set(np.unique(r.extras["states"].to_numpy())) <= {0.0, 1.0}
     assert r.headline["value"] == pytest.approx(r.strategies["Regime overlay"]["cagr"]

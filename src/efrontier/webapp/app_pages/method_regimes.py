@@ -12,7 +12,7 @@ from efrontier.webapp import methods_ui as ui
 from efrontier.webapp.components import dark_mode
 
 KEY = "regimes"
-GRID = (10.0, 25.0, 50.0, 100.0)
+GRID = RegimeSettings().penalties
 
 
 def settings_form() -> RegimeSettings:
@@ -21,11 +21,12 @@ def settings_form() -> RegimeSettings:
         years = ui.years_slider(KEY, 20, 5, 25)
         cost = ui.cost_input(KEY)
     with c2:
-        penalty = st.slider("Jump penalty", 5, 200, 50, step=5, key="reg_penalty",
-                            help="The cost of a switch: higher keeps regimes longer")
-        choose = st.toggle("Choose the penalty at each refit", False, key="reg_choose",
+        choose = st.toggle("Choose the penalty at each refit", True, key="reg_choose",
                            help=f"From {', '.join(f'{g:g}' for g in GRID)} by the Sharpe ratio of the in/out rule over "
-                                "the last two years of training; four tries count in the DSR")
+                                f"the last two years of training, as the paper does; the {len(GRID)} tries count in "
+                                "the DSR")
+        penalty = st.slider("Jump penalty (when not chosen)", 5, 200, 50, step=5, key="reg_penalty",
+                            help="The cost of a switch: higher keeps regimes longer")
     with c3:
         train = st.slider("Training window (years)", 3, 15, 8, key="reg_train")
         delay = st.slider("Delay (days)", 0, 5, 1, key="reg_delay",
@@ -68,7 +69,8 @@ HOW = """
 - **Regime overlay**: each asset keeps its base weight in its bull regime and moves to cash in its bear regime, a day
   after the signal; it also rebalances monthly. **Base portfolio**: the same weights rebalanced monthly.
 - **Regimes** are labelled walk-forward: the model is refitted once a year on earlier data and labels each day using only
-  the days up to it, so the chart shows what the rule could have known at the time.
+  the days up to it, so the chart shows what the rule could have known at the time. At each refit the jump penalty is
+  the one whose in/out rule did best over the last two training years, unless you fix it.
 - **In/out** in the table is the rule on one asset alone (asset or cash) against holding it.
 - The published evidence (Shu, Yu and Mulvey) is the authors' own, on single equity indices, and the gain came mostly from
   sitting out long bear markets; expect smaller drawdowns first and a return gain only in long bear markets.

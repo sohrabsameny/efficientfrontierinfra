@@ -6,13 +6,16 @@ clusters of return features and pays a fixed ``penalty`` every time the sequence
 regimes persist instead of flickering. It is fitted by alternating two steps until the days stop moving:
 the centre of each cluster, then the cheapest regime sequence by dynamic programming.
 
-* **Features**, from each asset's daily return over cash: exponentially weighted mean, log downside
-  deviation and their ratio (a Sortino ratio), each with half-lives of 5, 10 and 21 days.
+* **Features**, from each asset's daily return over cash, as in Shu, Yu and Mulvey: the exponentially
+  weighted downside deviation (half-life 10 days) and Sortino ratio (half-lives 20 and 60 days).
 * **Walk-forward.** The model is refitted every ``refit_months`` on the previous ``train_years`` (at
   least ``min_train_years``) and then labels each later day online, using only data up to that day.
   The cluster with the higher average return in training is the bull regime.
-* **Penalty.** Fixed, or chosen at each refit from a grid by the Sharpe ratio of the in/out rule over
-  the last ``validation_years`` of the training data. Every grid value counts as a trial in the DSR.
+* **Penalty.** Chosen at each refit from a grid by the Sharpe ratio of the in/out rule over the last
+  ``validation_years`` of the training data, as the paper chooses it by time-series cross-validation
+  (it validates over 8 years with 12-year training windows; these defaults are shorter, to fit the
+  history most asset sets share), or fixed when the grid is empty. Every grid value counts as a trial
+  in the DSR.
 * **Portfolio.** Each asset keeps its base weight while bullish and moves to cash while bearish, a
   ``delay`` of days after the signal; the base portfolio rebalances monthly, both pay trading costs.
 """
@@ -45,14 +48,15 @@ TITLE = "Jump-model regimes"
 
 @dataclass
 class RegimeSettings:
-    penalty: float = 50.0
-    penalties: tuple[float, ...] = ()  # a grid to choose from at each refit; empty: the fixed penalty
+    penalty: float = 50.0  # used when the grid is empty
+    penalties: tuple[float, ...] = (5.0, 15.0, 35.0, 70.0, 150.0)  # chosen from at each refit
     train_years: float = 8.0
     min_train_years: float = 3.0
     validation_years: float = 2.0
     refit_months: int = 12
     delay: int = 1
-    halflives: tuple[int, ...] = (5, 10, 21)
+    downside_halflife: int = 10
+    sortino_halflives: tuple[int, ...] = (20, 60)
     cost_bp: float = 10.0
     years: float = 20.0  # history to load
 
@@ -71,18 +75,18 @@ class JumpFit:
 # --------------------------------------------------------------------------- model
 
 
-def features(excess: pd.Series, halflives=(5, 10, 21)) -> pd.DataFrame:
-    """Return features of one asset: EWMA mean, log downside deviation and Sortino ratio per half-life."""
+def features(excess: pd.Series, downside_halflife: int = 10, sortino_halflives=(20, 60)) -> pd.DataFrame:
+    """Return features of one asset: the exponentially weighted downside deviation and Sortino ratios."""
     x = excess.astype(float)
     down = np.minimum(x, 0.0) ** 2
-    cols = {}
-    for h in halflives:
-        mean = x.ewm(halflife=h, adjust=False).mean()
-        dd = np.sqrt(down.ewm(halflife=h, adjust=False).mean())
-        cols[f"mean_{h}"] = mean
-        cols[f"logdd_{h}"] = np.log(dd + 1e-8)
-        cols[f"sortino_{h}"] = mean / (dd + 1e-8)
-    return pd.DataFrame(cols).iloc[max(halflives):]
+
+    def dd(h: int) -> pd.Series:
+        return np.sqrt(down.ewm(halflife=h, adjust=False).mean())
+
+    cols = {f"downside_{downside_halflife}": dd(downside_halflife)}
+    for h in sortino_halflives:
+        cols[f"sortino_{h}"] = x.ewm(halflife=h, adjust=False).mean() / (dd(h) + 1e-8)
+    return pd.DataFrame(cols).iloc[max(downside_halflife, *sortino_halflives):]
 
 
 def _viterbi(l0: list[float], l1: list[float], penalty: float) -> tuple[np.ndarray, float]:
@@ -182,7 +186,7 @@ def _rule_sharpe(mask: np.ndarray, excess: np.ndarray, delay: int) -> float:
 
 def asset_regimes(excess: pd.Series, settings: RegimeSettings, oos_start: pd.Timestamp) -> tuple[pd.Series, list[float]]:
     """1 on bullish days and 0 on bearish days from ``oos_start`` on, labelled walk-forward; the penalties used."""
-    feats = features(excess, settings.halflives)
+    feats = features(excess, settings.downside_halflife, settings.sortino_halflives)
     idx = feats.index
     refits = [d for d in pd.date_range(oos_start, idx[-1], freq=pd.DateOffset(months=settings.refit_months))]
     out = pd.Series(np.nan, index=idx[idx >= oos_start])
