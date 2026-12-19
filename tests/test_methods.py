@@ -152,6 +152,15 @@ def test_jump_model_recovers_persistent_regimes():
     assert (np.diff(online) != 0).sum() < 12
 
 
+def test_penalty_falls_back_to_the_fixed_one_when_nothing_validates():
+    from efrontier.methods.regimes import RegimeSettings, asset_regimes
+
+    idx = pd.bdate_range("2015-01-01", "2024-12-31")
+    flat = pd.Series(0.0, idx)  # no variation: every in/out rule's Sharpe ratio is undefined
+    labels, used = asset_regimes(flat, RegimeSettings(penalty=42.0, penalties=(5.0, 15.0)), pd.Timestamp("2019-01-01"))
+    assert used and set(used) == {42.0} and len(labels) > 0
+
+
 def test_regimes_run(market):
     r = run_method("regimes", None, None, make_settings("regimes", {"train_years": 4, "years": 9}), market=market)
     assert set(r.strategies) == {"Regime overlay", "Base portfolio"} and r.gain["trials"] == 5

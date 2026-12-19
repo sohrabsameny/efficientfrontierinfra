@@ -23,8 +23,8 @@ def settings_form() -> RegimeSettings:
     with c2:
         choose = st.toggle("Choose the penalty at each refit", True, key="reg_choose",
                            help=f"From {', '.join(f'{g:g}' for g in GRID)} by the Sharpe ratio of the in/out rule over "
-                                f"the last two years of training, as the paper does; the {len(GRID)} tries count in "
-                                "the DSR")
+                                "the last four years of training (the later half when training is shorter), as the "
+                                f"paper does; the {len(GRID)} tries count in the DSR")
         penalty = st.slider("Jump penalty (when not chosen)", 5, 200, 50, step=5, key="reg_penalty",
                             help="The cost of a switch: higher keeps regimes longer")
     with c3:
@@ -70,7 +70,7 @@ HOW = """
   after the signal; it also rebalances monthly. **Base portfolio**: the same weights rebalanced monthly.
 - **Regimes** are labelled walk-forward: the model is refitted once a year on earlier data and labels each day using only
   the days up to it, so the chart shows what the rule could have known at the time. At each refit the jump penalty is
-  the one whose in/out rule did best over the last two training years, unless you fix it.
+  the one whose in/out rule did best over the last four training years, unless you fix it.
 - **In/out** in the table is the rule on one asset alone (asset or cash) against holding it.
 - The published evidence (Shu, Yu and Mulvey) is the authors' own, on single equity indices, and the gain came mostly from
   sitting out long bear markets; expect smaller drawdowns first and a return gain only in long bear markets.

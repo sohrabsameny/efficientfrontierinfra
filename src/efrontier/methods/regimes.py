@@ -12,7 +12,8 @@ the centre of each cluster, then the cheapest regime sequence by dynamic program
   least ``min_train_years``) and then labels each later day online, using only data up to that day.
   The cluster with the higher average return in training is the bull regime.
 * **Penalty.** Chosen at each refit from a grid by the Sharpe ratio of the in/out rule over the last
-  ``validation_years`` of the training data, as the paper chooses it by time-series cross-validation
+  ``validation_years`` of the training data (half of it when it is shorter), as the paper chooses it by
+  time-series cross-validation
   (it validates over 8 years with 12-year training windows; these defaults are shorter, to fit the
   history most asset sets share), or fixed when the grid is empty. Every grid value counts as a trial
   in the DSR.
@@ -52,7 +53,7 @@ class RegimeSettings:
     penalties: tuple[float, ...] = (5.0, 15.0, 35.0, 70.0, 150.0)  # chosen from at each refit
     train_years: float = 8.0
     min_train_years: float = 3.0
-    validation_years: float = 2.0
+    validation_years: float = 4.0  # at most half the training window
     refit_months: int = 12
     delay: int = 1
     downside_halflife: int = 10
@@ -198,7 +199,9 @@ def asset_regimes(excess: pd.Series, settings: RegimeSettings, oos_start: pd.Tim
             continue
         penalty = settings.penalty
         if settings.penalties:
-            cut = train.index[-1] - pd.DateOffset(days=round(settings.validation_years * 365.25))
+            # validate on the last validation_years, or on the later half of a shorter training window
+            span = (train.index[-1] - train.index[0]).days / 365.25
+            cut = train.index[-1] - pd.DateOffset(days=round(min(settings.validation_years, span / 2) * 365.25))
             fit_part, check = train[train.index <= cut], train[train.index > cut]
             scores = []
             for lam in settings.penalties:
@@ -210,7 +213,8 @@ def asset_regimes(excess: pd.Series, settings: RegimeSettings, oos_start: pd.Tim
                 states = online_states(z, fit.centres, lam)[len(fit_part):]
                 scores.append(_rule_sharpe((states == bull).astype(float), excess.reindex(check.index).to_numpy(),
                                            settings.delay))
-            penalty = float(settings.penalties[int(np.argmax(scores))])
+            if np.isfinite(np.max(scores)):  # otherwise nothing could be validated: keep the fixed penalty
+                penalty = float(settings.penalties[int(np.argmax(scores))])
         used.append(penalty)
         fit, mu, sd, bull = _fit_label(train, excess, penalty)
         span = feats[(idx >= train.index[0]) & (idx < stop)]
