@@ -1,0 +1,48 @@
+"""Decision-focused forecasts page: forecasts fitted by the cost of the decisions they drive."""
+
+from __future__ import annotations
+
+import streamlit as st
+
+from efrontier.methods.dfl import DFLSettings
+from efrontier.webapp import methods_ui as ui
+
+KEY = "dfl"
+LOOKBACKS = [21, 63, 126, 252]
+
+
+def settings_form() -> DFLSettings:
+    c1, c2, c3 = st.columns(3, gap="large")
+    with c1:
+        years = ui.years_slider(KEY, 15, 5, 25)
+        cost = ui.cost_input(KEY)
+    with c2:
+        lookbacks = st.multiselect("Trend features (days)", LOOKBACKS, [252, 63], key="dfl_lookbacks",
+                                   help="Each asset's mean daily return over these windows")
+        train = st.slider("First training (months)", 24, 72, 36, step=6, key="dfl_train")
+    with c3:
+        gamma = st.slider("Risk aversion", 1.0, 20.0, 5.0, step=0.5, key="dfl_gamma")
+        ridge = st.select_slider("Ridge", [0.0, 0.001, 0.01, 0.1, 1.0], 0.01, key="dfl_ridge",
+                                 help="Shrinks the coefficients towards zero")
+    return DFLSettings(lookbacks=tuple(sorted(lookbacks or [252], reverse=True)), min_train_months=int(train),
+                       risk_aversion=float(gamma), ridge=float(ridge), cost_bp=cost, years=years)
+
+
+def extra(result) -> None:
+    st.dataframe(result.tables["coefficients"], hide_index=True, column_config={
+        "coefficient": "Coefficient",
+        "decision_focused": st.column_config.NumberColumn("Decision-focused", format="%.4f"),
+        "least_squares": st.column_config.NumberColumn("Least squares", format="%.4f"),
+    }, alt="The forecast coefficients at the last refit")
+
+
+HOW = """
+- **Decision-focused**: the coefficients minimise the realised cost of the mean-variance decision (Butler and Kwon's
+  closed form, a regression weighted by the inverse covariance). **Least squares**: the usual forecast. Both feed the same
+  constrained optimiser each month; **trailing mean** and **equal weight** are the plain benchmarks.
+- **Decision cost** is that realised cost on the test months, before constraints (lower is better).
+- The features are price trends, so any gain is a learned momentum tilt; the published gains came without trading costs
+  and shrank under constraints.
+"""
+
+ui.page(KEY, settings_form, extra, HOW)

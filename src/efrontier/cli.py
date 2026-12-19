@@ -368,6 +368,120 @@ def cmd_rolling(args) -> int:
     return 0
 
 
+def _key_values(text: str, flag: str) -> dict[str, str]:
+    """``"A=1,B=2"`` as a mapping (values stay text)."""
+    out: dict[str, str] = {}
+    for part in text.split(","):
+        if not part.strip():
+            continue
+        key, sep, value = part.partition("=")
+        if not sep or not key.strip():
+            raise InputError(f"{flag} takes NAME=VALUE pairs separated by commas, not '{part.strip()}'")
+        out[key.strip()] = value.strip()
+    return out
+
+
+def cmd_methods(args) -> int:
+    import pandas as pd
+
+    from .config import parse_config
+    from .methods import METHODS, ORDER, make_settings, run_all, run_method
+
+    keys = ORDER if args.method == "all" else (args.method,)
+    if args.rf.strip().lower() in ("tbill", "t-bill"):
+        cash, rf = "tbill", args.fixed_rf
+    else:
+        try:
+            cash, rf = "fixed", float(args.rf)
+        except ValueError:
+            raise InputError(f"--rf must be 'tbill' or a number such as 0.04, not '{args.rf}'") from None
+    raw: dict = {
+        "name": "methods",
+        "assets": list(args.assets),
+        "risk_free_rate": rf,
+        "constraints": {"short_selling": False},
+        "data": {"base_currency": None if args.currency.lower() == "none" else args.currency, "refresh": args.refresh},
+    }
+    if args.max_weight is not None:
+        raw["constraints"]["default_bounds"] = [0.0, args.max_weight]
+    config = parse_config(raw)
+    overrides: dict[str, dict] = {k: {} for k in keys}
+    for item in args.set or []:
+        name, sep, value = item.partition("=")
+        if not sep or not name.strip():
+            raise InputError(f"--set takes NAME=VALUE or METHOD.NAME=VALUE, not '{item}'")
+        method, dot, field_name = name.strip().rpartition(".")
+        if dot:
+            if method not in keys:
+                raise InputError(f"--set {name}: '{method}' is not among the methods run ({', '.join(keys)})")
+            overrides[method][field_name] = value
+            continue
+        takers = [k for k in keys if field_name in METHODS[k].settings.__dataclass_fields__]
+        if not takers:
+            raise InputError(f"--set {name}: no method run here has that setting")
+        for k in takers:
+            overrides[k][field_name] = value
+    for k in keys:
+        if args.years is not None:
+            overrides[k]["years"] = args.years
+        if args.cost_bp is not None:
+            overrides[k]["cost_bp"] = args.cost_bp
+    settings = {k: make_settings(k, overrides[k]) for k in keys}
+    weights = None
+    if args.weights:
+        weights = {}
+        for a, w in _key_values(args.weights, "--weights").items():
+            try:
+                weights[a] = float(w)
+            except ValueError:
+                raise InputError(f"--weights: '{w}' is not a number") from None
+    label = "the weights given" if weights else "equal weight"
+    if args.method == "all":
+        summary = run_all(config, _workspace(args), weights, settings, args.end, base_label=label,
+                          progress=_progress, cash=cash)
+        results, errors = summary.results, summary.errors
+        payload = summary.to_dict()
+    else:
+        result = run_method(args.method, config, _workspace(args), settings[args.method], weights, args.end,
+                            progress=_progress, cash=cash)
+        results, errors = {args.method: result}, {}
+        payload = result.to_dict()
+    if not results:
+        raise InputError("no method could be computed: " + "; ".join(f"{k}: {e}" for k, e in errors.items()))
+    out = Path(args.out or "runs")
+    out.mkdir(parents=True, exist_ok=True)
+    end = max(r.end for r in results.values())
+    stem = f"methods_{args.method}_{end.isoformat()}_v{__version__}"  # the version has a dot: no with_suffix
+    written = [out / f"{stem}.json", out / f"{stem}.csv"]
+    written[0].write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    rows = []
+    for k in ORDER:
+        if k in results:
+            r = results[k]
+            rows += [{"method": k, "strategy": name, **metrics} for name, metrics in r.strategies.items()]
+    pd.DataFrame(rows).to_csv(written[1], index=False)
+    if args.json:
+        print(json.dumps(payload, indent=2))
+        return 0
+    first = next(iter(results.values()))
+    print(f"\nMethods on {', '.join(first.assets)}; base portfolio: {label}; cash: {first.rf_source}\n")
+    for k in ORDER:
+        if k in results:
+            r = results[k]
+            print(f"  {r.title} ({r.start:%b %Y} to {r.end:%b %Y})")
+            print(f"    {r.headline.get('label', '')}: {r.headline.get('text', '')}")
+            print(f"    {r.headline.get('detail', '')}; {r.gain_verdict}")
+        elif k in errors:
+            print(f"  {METHODS[k].title}: not computed ({errors[k]})")
+    notes = sorted({n for r in results.values() for n in r.notes if n})
+    for note in notes:
+        print(f"\nnote: {note}")
+    print()
+    for path in written:
+        print(f"  wrote {path}")
+    return 0
+
+
 def cmd_assets(args) -> int:
     from .assets import AssetSpec
 
@@ -648,6 +762,32 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-html", action="store_true", help="skip the interactive HTML page")
     p.add_argument("--json", action="store_true", help="print the JSON result instead of a summary")
     p.set_defaults(func=cmd_rolling)
+
+    p = sub.add_parser("methods", help="six methods beside the frontier, each net of costs against a benchmark",
+                       description="Run one method, or all six, on daily prices: regimes (jump-model regimes), taxloss "
+                                   "(tax-loss harvesting), costs (a turnover-penalised rebalance), dfl (decision-focused "
+                                   "forecasts), diversity (diversity weighting) or signatures (signature portfolios).")
+    p.add_argument("method", choices=["regimes", "taxloss", "costs", "dfl", "diversity", "signatures", "all"])
+    p.add_argument("assets", nargs="+", help="registry keys, aliases or provider:symbol (no LLM here)")
+    p.add_argument("--years", type=float, help="history to use (default: each method's own, 10 to 20 years)")
+    p.add_argument("--end", type=date.fromisoformat, help="last date (default today)")
+    p.add_argument("--rf", default="tbill",
+                   help="cash: 'tbill' (the 3-month T-bill rate day by day from FRED, the default) or a fixed "
+                        "annualised rate such as 0.04")
+    p.add_argument("--fixed-rf", type=float, default=0.04,
+                   help="the rate used where the T-bill rate is missing (default 0.04)")
+    p.add_argument("--cost-bp", type=float, help="one-way trading cost in basis points (default 10)")
+    p.add_argument("--weights", metavar="A=W,B=W", help="base portfolio for regimes, taxloss, diversity and signatures "
+                                                       "(default equal weight); keys as the registry names them")
+    p.add_argument("--set", action="append", metavar="[METHOD.]NAME=VALUE",
+                   help="a method setting, repeatable: --set penalty=25, --set diversity.p=-0.5, "
+                        "--set dfl.lookbacks=252,63, --set diversity.caps=SPY:50,AGG:20")
+    p.add_argument("--max-weight", type=float, help="cap on each asset's weight")
+    p.add_argument("--currency", default="USD", help="base currency, or 'none' to skip conversion")
+    p.add_argument("--out", help="output folder (default ./runs)")
+    p.add_argument("--refresh", action="store_true", help="ignore the price cache")
+    p.add_argument("--json", action="store_true", help="print the JSON result instead of a summary")
+    p.set_defaults(func=cmd_methods)
 
     p = sub.add_parser("assets", help="manage the asset registry")
     asub = p.add_subparsers(dest="assets_cmd", required=True)

@@ -233,6 +233,110 @@ the gap to the efficient frontier is the price of robustness at this radius.
 Every key portfolio gets the same worst-case figures, so you can compare them: the Wasserstein DRO
 portfolio has the lowest worst-case cost among all portfolios within your limits, by construction.
 
+## Six methods beside the frontier
+
+The pages under **Methods** (and `efrontier methods`, `POST /methods/{name}`) test six ideas from
+recent research on the same assets. Each is a backtest on daily prices that runs after trading costs
+against a benchmark of its own; **Run all six**, under the frontier's results, runs them together
+and shows one card each. They share these rules:
+
+* **Prices and cash.** Daily prices on the dates all the assets share, over each method's own
+  history (10 to 20 years by default, or as much as the assets share). Weight left out of the
+  assets sits in cash, which earns the 3-month Treasury bill rate day by day (FRED `DTB3`), or one
+  fixed rate.
+* **Trades.** A decision taken at a day's close trades at that close and earns from the next day.
+  Between trades the weights drift with prices. Each trade pays a cost of c|Δw| on every asset's
+  weight change (c = 10 basis points one way by default), taken from the portfolio's value. Buying
+  the first mix out of cash pays costs but is not counted as turnover.
+* **The headline** is the method's growth a year after costs minus its benchmark's.
+* **More than luck?** The deflated Sharpe ratio of the daily gain over the benchmark (the method's
+  return minus the benchmark's), with SR₀ = √(1/(T − 1)) E[max of N standard normals], where N
+  counts the variants tried (the penalty grid, the cost multipliers, the values of p). It passes at
+  95%. The **information ratio** is that gain's mean a year over its volatility a year. Both use
+  arithmetic daily returns, so when the two volatilities differ they can disagree in sign with the
+  growth difference; the verdict follows the growth difference.
+* **The base portfolio** of the regime, tax, diversity and signature methods is the frontier run's
+  maximum-DSR mix (else the maximum-Sharpe, else the minimum-variance mix; equal weight when these
+  sell short), or equal weight. A mix from a frontier fitted on the same history uses hindsight, so
+  compare a method with its benchmark rather than reading either absolute number.
+
+**Jump-model regimes** (Nystrup, Lindström and Madsen, 2020; Shu, Yu and Mulvey, 2024). From each
+asset's daily return over cash it takes nine features: the exponentially weighted mean, log
+downside deviation and Sortino ratio at half-lives of 5, 10 and 21 days, standardised on the
+training years. A two-state jump model labels every day by minimising
+Σ_t ‖z_t − θ_{s_t}‖² + λ × (number of switches): Viterbi for the states given the two centres, the
+centres given the states, from four starts. The bull state is the one with the higher mean return
+over cash. The model is refitted every 12 months on the previous 8 years (at least 3), and between
+refits each day is labelled from the days up to it alone: the end of the cheapest path so far. With
+**Choose the penalty at each refit**, λ is the value of 10, 25, 50 or 100 whose in/out rule had the
+best Sharpe ratio over the last 2 training years. The overlay holds each asset's base weight while
+it is bullish and cash while it is bearish, a day after the signal, and rebalances monthly; the
+benchmark holds the base weights, rebalanced monthly.
+
+**Tax-loss harvesting** (Chaudhuri, Burnham and Lo, 2020; Khang, Paradise and Dickson, 2021). On
+month-end prices, an initial sum and monthly contributions buy the base mix as tax lots. Each month
+a lot standing below its cost by more than the threshold is sold when its tax credit (the loss
+times the short-term rate if held under 365 days, else the long-term rate) pays for selling it and
+buying it back. Under the wash-sale rule the proceeds and the credit wait a month in cash, new money
+for that asset waits with them, and lots younger than 31 days are kept. Credits are reinvested at
+once, which assumes gains elsewhere for them to offset. **Tax alpha** is the difference in
+money-weighted after-tax returns a year (internal rates of return of the cash flows), selling
+everything at the end and paying tax on the gains in both portfolios; **before the final sale**
+leaves that last tax out. Harvesting mostly defers tax, so the second number is larger, and the
+benefit comes early and with new money. The effect is fixed by the price path and your rates rather
+than a market bet, so it gets no DSR.
+
+**Trading costs** (Ledoit and Wolf, 2025). Each month the portfolio is re-optimised from the
+weights it drifted to, w₀:
+
+max_w μ'w − (γ/2) w'Σw − κ Σ_i c_i |w_i − w₀_i|, under your limits,
+
+with μ the trailing mean of the last 252 days (or zero for minimum variance), Σ their Ledoit-Wolf
+covariance, risk aversion γ = 5 and cost multiplier κ. The benchmark is κ = 0: the same rebalancing
+that ignores costs when choosing but pays them. The sweep runs several multipliers; each counts in
+the DSR.
+
+**Decision-focused forecasts** (Butler and Kwon, 2023). Each asset's next-month return is forecast
+linearly from an intercept and its mean daily return over the last 252 and 63 days, ŷ_t = X_t θ.
+Least squares picks θ to fit the returns; the decision-focused fit picks θ to minimise the realised
+cost of the unconstrained mean-variance decision z_t = Σ_t⁻¹ ŷ_t / γ:
+
+Σ_t [ −z_t'y_t + (γ/2) z_t'Σ_t z_t ], solved by θ = (Σ_t X_t'Σ_t⁻¹X_t + ridge)⁻¹ Σ_t X_t'Σ_t⁻¹y_t,
+
+a regression weighted by the inverse covariance (with Σ_t = I it is least squares). Both are refitted
+every 12 months after the first 36, and both forecasts feed the same constrained mean-variance
+optimiser each month; the trailing mean and equal weight are shown as plain benchmarks. The
+**decision cost** column is that realised cost over the test months (lower is better).
+
+**Diversity weighting** (Fernholz, 2002; Vervuurt and Karatzas, 2015). The benchmark's weights μ_t
+drift with prices: market capitalisations you give (carried back from the end date with the prices)
+or the base mix bought once and left alone. The diversity-weighted portfolio holds
+
+π_i = μ_i^p / Σ_j μ_j^p over the assets the benchmark holds,
+
+rebalanced monthly: p = 1 is the benchmark itself, p = 0 equal weight, and p < 0 leans to the
+smallest holdings. Fernholz's master formula splits its log return over the benchmark into the
+change in log G_p(μ) = (1/p) log Σ μ_i^p (the **generating function**, which can go either way) and
+a **drift** that is never negative without costs, because the rebalancing sells what has grown and
+buys what has shrunk. The page reports the drift as the remainder after costs. The theory assumes a
+broad market of many names; with a few assets of different kinds it is a study of rebalancing
+against letting the mix drift.
+
+**Signature portfolios** (Cuchiero and Möller, 2025). Each month, the path of time and every asset's
+log price over the last 63 days gives the signature to level 2 by Chen's identity: S¹ = X_T − X_0
+and S²_ij = Σ_k (X_{k−1} − X_0)_i ΔX_{k,j} + ½ ΔX_{k,i} ΔX_{k,j}. Each asset gets four features: its
+**move** (S¹), the **time area** (the Lévy area ½(S²_tx − S²_xt) of time and its log price, positive
+when the gain came late), its **convexity** (S²_xx = half the squared move) and its **lead-lag area**
+(its mean Lévy area with the other assets, positive when it moved first). Standardised across the
+assets, they tilt the base mix: w = base + F_t θ / n, clipped to your limits, with
+θ = (γ Cov(g) + ridge)⁻¹ (E[g] − γ Cov(g, r_base)) for g_t = F_t'y_t / n, refitted every 12 months
+after 36. **Move only** fits the same policy on the move alone, a momentum tilt; Noguer i Alonso
+(2026) found in simulation that the higher levels rarely beat it.
+
+Reading them with care: each result is one path through one history, after costs you set, with
+every method's own defaults. A method that wins here can lose on other assets or years; look at the
+DSR, the strategies' drawdowns and how the gain builds up over time before trusting a headline.
+
 ## Riskless and smoothed assets
 
 * **Riskless assets.** An asset whose returns (numerically) do not vary, such as a unit growing a
@@ -312,5 +416,5 @@ portfolio has the lowest worst-case cost among all portfolios within your limits
   noisy. A larger radius of your own buys more protection at the cost of expected return.
 * **Data quality.** Market data can have gaps, splits or errors; the data notes report gaps,
   stale histories and conversions. Check new assets on the Your assets page.
-* **Not advice.** The tool is for analysis and education. It does not account for costs, taxes,
-  liquidity or your circumstances.
+* **Not advice.** The tool is for analysis and education. Apart from the costs and taxes you set on
+  the Methods pages, it does not account for costs, taxes, liquidity or your circumstances.

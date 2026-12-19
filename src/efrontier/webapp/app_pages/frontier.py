@@ -12,6 +12,7 @@ from efrontier.errors import EfrontierError
 from efrontier.optimize.portfolios import LABELS as REFERENCE_LABELS
 from efrontier.optimize.portfolios import REFERENCE
 from efrontier.webapp import components
+from efrontier.webapp.methods_ui import glance
 from efrontier.webapp.state import DEFAULT_ASSETS, compute, page_path, take_queued_assets, workspace
 
 FREQUENCIES = {
@@ -320,6 +321,8 @@ if result is not None:
         st.info("These results are for the assets computed last. Compute again to include your changes.",
                 icon=":material/history:")
     components.show_results(result, "frontier")
+    st.divider()
+    glance(result)
 elif not submitted:
     st.info("Choose assets and press Compute frontier. The first run fetches prices, which can take a few seconds "
             "per asset.", icon=":material/info:")

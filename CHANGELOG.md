@@ -1,5 +1,42 @@
 # Changelog
 
+## v0.10 (2026-12-19)
+
+Six methods beside the frontier, the first six of a ranked review of published evidence on which
+methods raise returns, each a backtest after trading costs against a benchmark of its own.
+
+- **Jump-model regimes** (Nystrup et al. 2020; Shu, Yu and Mulvey 2024). Each asset's bull and bear
+  regimes from a two-state statistical jump model on nine downside-risk features, refitted yearly and
+  labelled walk-forward (each day from the days up to it), optionally choosing the jump penalty at
+  each refit; an overlay holds an asset's base weight while it is bullish and cash otherwise, a day
+  after the signal.
+- **Tax-loss harvesting** (Chaudhuri, Burnham and Lo 2020). Tax lots from an initial sum and monthly
+  contributions; a lot is harvested when its credit pays for selling it and buying it back, with
+  short- and long-term rates and the wash-sale rule; tax alpha after the final sale and before it.
+- **Trading costs** (Ledoit and Wolf 2025). Monthly mean-variance or minimum-variance re-optimisation
+  from the drifted weights with a cost term, against the same rebalancing without it, over a sweep of
+  cost multipliers; the Costs page also prices the turnover of your Through time path.
+- **Decision-focused forecasts** (Butler and Kwon 2023). Return forecasts fitted by the realised
+  cost of the mean-variance decisions they drive, in closed form, against least squares, both fed to
+  the same constrained optimiser; trailing mean and equal weight as plain benchmarks.
+- **Diversity weighting** (Fernholz 2002; Vervuurt and Karatzas 2015). μ^p portfolios for several p
+  against a benchmark left to drift (your market capitalisations, or the base mix), with their log
+  return split into drift and generating function.
+- **Signature portfolios** (Cuchiero and Möller 2025). Tilts linear in the level-2 signature of each
+  asset's recent path (move, time area, convexity, lead-lag area), against the move alone.
+- **Measured alike.** Daily prices, cash at the day's 3-month T-bill rate (or a fixed rate), costs on
+  every trade (10 bp one way by default), the growth difference over the benchmark, and the deflated
+  Sharpe ratio and information ratio of the daily gain, deflated for the variants each method tries.
+- **Everywhere.** Six pages under a new **Methods** menu, each with its settings, charts, reading
+  notes, evidence links and downloads; **Methods at a glance** under the frontier's results runs all
+  six on the same assets with the run's maximum-DSR mix as the base and shows one card each, linked
+  to its page, which then shows that result without computing again. On the command line,
+  `efrontier methods {regimes,taxloss,costs,dfl,diversity,signatures,all}` with `--weights`, `--set`,
+  `--cost-bp` and `--rf` (JSON and CSV, with the version in their names); in the REST API,
+  `GET /methods` and `POST /methods/{name}`. Settings are checked by type and range.
+- **Docs.** *Six methods beside the frontier* in the method notes: every formula, the shared rules
+  and how to read the results.
+
 ## v0.9 (2026-12-16)
 
 The maximum-DSR portfolio through time, shown as one interactive atlas.

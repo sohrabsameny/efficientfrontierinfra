@@ -392,3 +392,56 @@ def test_asset_picker_by_category(app):
     assert at.multiselect(key="assets").value == ["SPY", "AGG", "GLD", "BTC"]
     overview = next(d.value for d in at.dataframe if "category" in d.value.columns and "type" in d.value.columns)
     assert set(overview["category"]) == {"Bonds and cash"}
+
+
+# --------------------------------------------------------------------------- the six methods
+
+
+@pytest.mark.parametrize("key", ["regimes", "taxloss", "costs", "dfl", "diversity", "signatures"])
+def test_method_page(app, key):
+    import efrontier.webapp.state as state
+    from efrontier.methods import METHODS
+
+    at = app
+    at.switch_page(state.page_path(METHODS[key].page)).run()
+    _ok(at)
+    assert at.title[0].value == METHODS[key].title
+    assert at.multiselect(key="assets").value == ["SPY", "AGG", "GLD", "BTC"]  # shared with the Frontier page
+    assert any("Press Compute" in i.value or "press Compute" in i.value for i in at.info)
+    at.slider(key=f"{key}_years").set_value(8)
+    _button(at, "Compute").click().run()
+    _ok(at)
+    labels = [m.label for m in at.metric]
+    second = ["Before the final sale", "Losses harvested"] if key == "taxloss" else ["More than luck?", "Information ratio"]
+    assert labels[1:3] == second and "pts a year" in at.metric[0].value
+    assert len(at.get("plotly_chart")) >= 1
+    assert any(e.label == "How to read this, and the evidence" for e in at.expander)
+    assert any("doi.org" in m.value for m in at.markdown)
+    assert {b.label for b in at.get("download_button")} == {"Everything (JSON)", "Growth (CSV)"}
+
+
+def test_methods_at_a_glance_and_reuse(app):
+    import efrontier.webapp.state as state
+    from efrontier.methods import METHODS, ORDER
+
+    at = app
+    _button(at, "Compute frontier").click().run()
+    _ok(at)
+    assert any(s.value == "Methods at a glance" for s in at.subheader)
+    _button(at, "Run all six").click().run()
+    _ok(at)
+    cards = [m for m in at.metric if m.value.endswith("pts a year")]
+    assert len(cards) == 6
+    assert any("as the base mix" in c.value for c in at.caption)
+    links = [p for p in at.get("page_link") if p.proto.label == "Open"]
+    assert len(links) == 6
+    # each page shows the summary's result without computing again, with the frontier's mix offered as the base
+    at.switch_page(state.page_path(METHODS["signatures"].page)).run()
+    _ok(at)
+    assert at.title[0].value == "Signature portfolios" and "pts a year" in at.metric[0].value
+    assert at.radio(key="signatures_base").options == ["Your frontier run's best mix", "Equal weight"]
+    at.switch_page(state.page_path(METHODS["costs"].page)).run()
+    _ok(at)
+    assert at.metric[0].label == "Net growth over cost-blind rebalancing"
+    assert not any(r.key == "costs_base" for r in at.radio)  # the cost comparison needs no base mix
+    assert list(ORDER) == ["regimes", "taxloss", "costs", "dfl", "diversity", "signatures"]

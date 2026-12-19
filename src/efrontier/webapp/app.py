@@ -13,10 +13,14 @@ import streamlit as st
 
 from efrontier import __version__
 from efrontier.catalogue import REPO_URL
+from efrontier.methods import METHODS, ORDER
 from efrontier.webapp.state import PUBLIC, page_path
 
 #: Root-level secrets that the data sources read from the environment (never an LLM key).
 SOURCE_SECRETS = ("FRED_API_KEY", "COINGECKO_API_KEY", "COINGECKO_PLAN")
+#: Short menu titles of the six method pages.
+MENU_TITLES = {"regimes": "Regimes", "taxloss": "Tax harvesting", "costs": "Trading costs",
+               "dfl": "Learned forecasts", "diversity": "Diversity", "signatures": "Signatures"}
 
 
 def secrets_to_environment(names=SOURCE_SECRETS) -> None:
@@ -40,6 +44,9 @@ def main() -> None:
             st.Page(page_path("frontier"), title="Frontier", icon=":material/show_chart:", default=True),
             st.Page(page_path("through_time"), title="Through time", icon=":material/timeline:"),
             st.Page(page_path("inputs"), title="Direct inputs", icon=":material/tune:"),
+        ],
+        "Methods": [
+            st.Page(page_path(METHODS[k].page), title=MENU_TITLES[k], icon=METHODS[k].icon) for k in ORDER
         ],
         "Assets": [
             st.Page(page_path("add_assets"), title="Add assets", icon=":material/add_circle:"),

@@ -1,0 +1,60 @@
+"""Tax-loss harvesting page: a month-by-month simulation of harvesting losses on the base portfolio."""
+
+from __future__ import annotations
+
+import streamlit as st
+
+from efrontier.methods.taxloss import TaxSettings
+from efrontier.webapp import methods_ui as ui
+
+KEY = "taxloss"
+
+
+def settings_form() -> TaxSettings:
+    c1, c2, c3 = st.columns(3, gap="large")
+    with c1:
+        years = ui.years_slider(KEY, 10, 2, 25)
+        initial = st.number_input("Initial investment", 1_000.0, 1e9, 100_000.0, step=10_000.0, key="tax_initial")
+        monthly = st.number_input("Monthly contribution", 0.0, 1e8, 1_000.0, step=500.0, key="tax_monthly")
+    with c2:
+        short = st.slider("Short-term tax rate (%)", 0, 60, 35, key="tax_short")
+        long_ = st.slider("Long-term tax rate (%)", 0, 60, 15, key="tax_long")
+        days = st.number_input("Long-term after (days)", 0, 3650, 365, step=30, key="tax_days")
+    with c3:
+        wash = st.toggle("Wash-sale rule", True, key="tax_wash",
+                         help="Proceeds wait a month in cash before buying the asset back")
+        threshold = st.slider("Harvest losses larger than (%)", 0, 30, 0, key="tax_threshold")
+        cost = ui.cost_input(KEY)
+    return TaxSettings(initial=float(initial), monthly=float(monthly), short_rate=short / 100, long_rate=long_ / 100,
+                       long_after_days=int(days), wash_sale=bool(wash), threshold=threshold / 100, cost_bp=cost,
+                       years=years)
+
+
+def extra(result) -> None:
+    years = result.tables["years"].copy()
+    if len(years):
+        years[["losses_harvested", "tax_credit"]] = years[["losses_harvested", "tax_credit"]].round(0)
+        st.plotly_chart(ui.bar_figure(years, "year", ["tax_credit"], "Tax credits banked each year"), key="tax_years",
+                        config={"displaylogo": False})
+        st.dataframe(years, hide_index=True, column_config={
+            "year": st.column_config.NumberColumn("Year", format="%d"),
+            "losses_harvested": st.column_config.NumberColumn("Losses harvested", format="localized"),
+            "tax_credit": st.column_config.NumberColumn("Tax credit", format="localized"),
+            "harvests": "Harvests",
+            "credit_share_of_value": st.column_config.NumberColumn("Credit / portfolio", format="percent"),
+        }, alt="Losses harvested and tax credits by year")
+    else:
+        st.info("No lot stood below its cost on a month end, so there was nothing to harvest.", icon=":material/info:")
+
+
+HOW = """
+- **Tax alpha** is the difference in money-weighted after-tax returns a year, after selling everything at the end and
+  paying tax on the gains (both portfolios). **Before the final sale** leaves that last tax out: harvesting mostly
+  defers tax, so this number is larger.
+- A lot is harvested when it stands below its cost by more than the threshold and its credit pays for selling it and
+  buying it back. Credits assume gains elsewhere to offset them and are reinvested at once. The benefit is largest in the first years
+  and when new money keeps arriving, because new lots have new losses to harvest.
+- Rates and rules are simplified and are not tax advice. Where capital gains are not taxed, harvesting is worth nothing.
+"""
+
+ui.page(KEY, settings_form, extra, HOW)

@@ -30,7 +30,7 @@ import binascii
 import hmac
 import os
 from datetime import date
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
@@ -108,6 +108,18 @@ class RollingRequest(BaseModel):
     window_years: float = Field(2.0, gt=0, le=20)
     step_years: float = Field(1.0, gt=0, le=20)
     span_years: float = Field(25.0, gt=0, le=60)
+    risk_free_rate: Literal["tbill", "fixed"] = "tbill"
+    end: date | None = None
+
+
+class MethodsRequest(BaseModel):
+    """``config`` gives the assets, the weight limits and the fixed cash rate. ``settings`` changes a method's
+    defaults (``GET /methods`` lists them); for ``all`` it holds one object per method, such as
+    ``{"regimes": {"penalty": 25}}``. ``weights`` is the base portfolio (default equal weight)."""
+
+    config: RunConfig
+    settings: dict[str, Any] = Field(default_factory=dict)
+    weights: dict[str, float] | None = None
     risk_free_rate: Literal["tbill", "fixed"] = "tbill"
     end: date | None = None
 
@@ -266,6 +278,31 @@ def create_app(workspace: Workspace | None = None) -> FastAPI:
         result = rolling_dsr(req.config, workspace=ws(), settings=settings, end=req.end)
         if format == "html":
             return HTMLResponse(atlas_html(result, plotlyjs="cdn"))
+        return result.to_dict()
+
+    @app.get("/methods", dependencies=[Depends(auth)])
+    def methods_list():
+        from .methods import describe
+
+        return {"methods": describe()}
+
+    @app.post("/methods/{name}", dependencies=[Depends(auth)])
+    def methods_run(name: str, req: MethodsRequest):
+        from .methods import METHODS, ORDER, make_settings, run_all, run_method
+
+        if name != "all" and name not in METHODS:
+            raise HTTPException(status_code=404, detail=f"choose one of {', '.join([*ORDER, 'all'])}")
+        label = "the weights given" if req.weights else "equal weight"
+        if name == "all":
+            unknown = [k for k in req.settings if k not in METHODS]
+            if unknown:
+                raise HTTPException(status_code=422, detail=f"settings name no method: {', '.join(unknown)}; "
+                                                            f"give one object per method ({', '.join(ORDER)})")
+            settings = {k: make_settings(k, req.settings.get(k)) for k in ORDER}
+            return run_all(req.config, ws(), req.weights, settings, req.end, base_label=label,
+                           cash=req.risk_free_rate).to_dict()
+        result = run_method(name, req.config, ws(), make_settings(name, req.settings), req.weights, req.end,
+                            cash=req.risk_free_rate)
         return result.to_dict()
 
     return app
