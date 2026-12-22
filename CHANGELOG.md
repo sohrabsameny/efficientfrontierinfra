@@ -12,8 +12,9 @@ methods, to the original paper.
   from what the app knows about them.
 - **Two routes, one text.** Settings, figures and table columns have a question mark or a tooltip that also
   works by keyboard and touch. Everything else has hover cards: the pointer can move into a card to scroll
-  or follow a link, and Esc closes it. Terms inside a sentence have a dotted line below them. **Explain
-  phrases on hover**, at the foot of each page, turns the cards off.
+  or follow a link, and Esc closes it. A card never covers the next tab or button, nor an open menu. Terms
+  inside a sentence have a dotted line below them. **Explain phrases on hover**, at the foot of each page,
+  turns the cards off.
 - **Glossary page** under Help: read a topic from top to bottom, or search.
 - **HTML report and through-time page** carry the cards too, offline.
 - The texts are Markdown files in `src/efrontier/glossary/terms/`; the tests check that every phrase of every

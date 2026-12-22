@@ -50,9 +50,18 @@ function efrontierHover(data, host) {
     }
     return null;
   };
-  // above a phrase, so that the control below its label stays free; beside headings, buttons and the entries of a list
-  const BESIDE = "h1, h2, h3, h4, button, [role=option], [role=radiogroup], [role=listbox], [role=menu], [data-testid=stPageLink], [data-testid=stTopNavDropdown], [data-testid=stTopNavPopover]";
-  const sideOf = el => el.closest(BESIDE) ? "right" : "above";
+  const CONTROL = "button, [role=tab], [role=option], [role=radiogroup] label, [data-testid=stPageLink] a, [data-testid=stTopNavLink], [data-testid=stTopNavDropdownLink]";
+  const LIST = "[role=option], [role=listbox], [role=menu], [data-testid=stTopNavDropdown], [data-testid=stTopNavPopover]";
+  // The card stands above a phrase, so that the control below its label stays free, and beside headings and the entries
+  // of a list. It stands beside a control as well, unless another one is next to it in the same row, such as a tab.
+  function sideOf(el) {
+    if (el.closest("h1, h2, h3, h4, " + LIST)) return "right";
+    const control = el.closest(CONTROL);
+    if (!control) return "above";
+    const r = control.getBoundingClientRect(), y = (r.top + r.bottom) / 2;
+    const taken = x => { const e = doc.elementFromPoint(x, y), c = e && e.closest(CONTROL); return c && c !== control; };
+    return [12, 40, 90, 150].some(d => taken(r.right + d) || taken(r.left - d)) ? "above" : "right";
+  }
 
   function inChart(plot, x, y) {
     let best = null;
@@ -105,6 +114,10 @@ function efrontierHover(data, host) {
     if (plot) return inChart(plot, x, y);
     const canvas = tableUnder(el);
     if (canvas) return inTable(canvas, x, y);
+    if (el.closest("[aria-haspopup][aria-expanded=true]")) return null;  // its menu is open, and a card would cover it
+    const control = el.closest(CONTROL);  // answers as a whole, with its icon and its edges
+    const whole = control && lookup(textNodes(control).map(n => n.textContent).join(" "));
+    if (whole) return { key: whole, rect: control.getBoundingClientRect(), side: sideOf(control) };
     // a whole phrase: the smallest element around the pointer whose text has an entry of its own
     for (let e = el, i = 0; e && e !== doc.body && i < 6; e = e.parentElement, i++) {
       const nodes = textNodes(e), text = nodes.map(n => n.textContent).join(" ");
@@ -159,6 +172,7 @@ function efrontierHover(data, host) {
     return false;
   }
   let open = null, rest = 0, leave = 0, px = -1, py = -1, busy = false, touch = false;
+  let used = null;  // the place of a phrase that was just clicked: no card for it until the pointer has left it
   function show(found, nodes) {
     clearTimeout(leave);
     leave = 0;
@@ -199,7 +213,7 @@ function efrontierHover(data, host) {
   }
   const near = () => open && (has(card.getBoundingClientRect(), px, py, 11) || has(open.rect, px, py, 5));
   function settle() {
-    if (busy || (open && has(card.getBoundingClientRect(), px, py, 2))) return;
+    if (busy || used || (open && has(card.getBoundingClientRect(), px, py, 2))) return;
     const tip = doc.querySelector("[data-testid=stDataFrameTooltipContent]"), el = doc.elementFromPoint(px, py);
     if (tip && el && tableUnder(el)) return adopt(tip, tableUnder(el));
     const found = phraseAt(px, py);
@@ -225,6 +239,7 @@ function efrontierHover(data, host) {
     touch = e.pointerType === "touch";
     if (touch) return;
     [px, py] = [e.clientX, e.clientY];
+    if (used && !has(used, px, py, 2)) used = null;
     clearTimeout(rest);
     if (open) {
       if (near()) { clearTimeout(leave); leave = 0; }
@@ -232,7 +247,14 @@ function efrontierHover(data, host) {
     }
     if (!busy) rest = setTimeout(settle, REST);
   }, { passive: true, capture: true });
-  listen(doc, "pointerdown", e => { touch = e.pointerType === "touch"; if (!card.contains(e.target)) { busy = !touch; hide(); } }, true);
+  listen(doc, "pointerdown", e => {
+    touch = e.pointerType === "touch";
+    if (card.contains(e.target)) return;
+    const found = touch ? null : phraseAt(e.clientX, e.clientY);
+    used = found && found.rect;
+    busy = !touch;
+    hide();
+  }, true);
   listen(doc, "pointerup", () => { busy = false; }, true);
   listen(doc, "pointercancel", () => { busy = false; }, true);
   listen(doc, "click", e => {  // a tap on plain text explains it; a tap on a control still works the control
