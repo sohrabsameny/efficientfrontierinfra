@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.14 (2026-12-22)
+
+Every phrase explains itself. Rest the pointer on a setting, an option, a tab, a menu entry, a chart's
+legend, a table's column or row, a button, an asset or a term inside a sentence, and a card says in at
+least two short paragraphs what it is and how to use it here, with a link to Wikipedia and, for the
+methods, to the original paper.
+
+- **586 entries** in twelve topics, from the risk-free rate and basis points to Wasserstein balls and
+  conformal sets, with a text of its own for each of the 69 shared assets. Assets you add get one made
+  from what the app knows about them.
+- **Two routes, one text.** Settings, figures and table columns have a question mark or a tooltip that also
+  works by keyboard and touch. Everything else has hover cards: the pointer can move into a card to scroll
+  or follow a link, and Esc closes it. Terms inside a sentence have a dotted line below them. **Explain
+  phrases on hover**, at the foot of each page, turns the cards off.
+- **Glossary page** under Help: read a topic from top to bottom, or search.
+- **HTML report and through-time page** carry the cards too, offline.
+- The texts are Markdown files in `src/efrontier/glossary/terms/`; the tests check that every phrase of every
+  page has an entry, and that Python and the browser script find the same one.
+- **Fixed: withdrawn prices.** When a price series is downloaded again, it now replaces its whole period in
+  the cache. Before, a wrong price on a day without trading stayed even after the source had removed it.
+- The menu entry Covariance is now called Covariance shrinkage, so that it is not confused with the setting.
+  The tables on Your assets have proper column names.
+
 ## v0.13 (2026-12-22)
 
 Eight more methods beside the frontier, ranked 7 to 14 in the evidence review, each with its own page,

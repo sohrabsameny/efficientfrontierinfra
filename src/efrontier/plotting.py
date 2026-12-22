@@ -1758,10 +1758,16 @@ def _fmt(v, kind: str = "pct") -> str:
     return str(v)
 
 
+EXPLAIN_NOTE = '<p class="note">Rest the pointer on any phrase to learn what it means.</p>'
+
+
 def html_report(data: ChartData, *, extra_rows: dict | None = None, warnings: Sequence[str] = (),
                 notes: dict[str, list[str]] | None = None, plotlyjs: str = "embed",
-                analytics: Sequence | None = None, asset_stats: pd.DataFrame | None = None) -> str:
-    """A self-contained interactive HTML page: all charts, input and portfolio tables, warnings."""
+                analytics: Sequence | None = None, asset_stats: pd.DataFrame | None = None, explain: str = "") -> str:
+    """A self-contained interactive HTML page: all charts, input and portfolio tables, warnings.
+
+    ``explain`` is the ``<script>`` of ``glossary.script``, which explains the phrase under the pointer.
+    """
     import plotly.offline as po
 
     f = data.frontier
@@ -1877,7 +1883,7 @@ def html_report(data: ChartData, *, extra_rows: dict | None = None, warnings: Se
 <div class="theme">Theme: <span id="theme-label">auto</span>
 <button onclick="efrontierSetTheme('auto')">Auto</button><button onclick="efrontierSetTheme('light')">Light</button><button onclick="efrontierSetTheme('dark')">Dark</button></div>
 <h1>{_esc(data.title)}</h1>
-<p class="sub">{_esc(data.subtitle)}</p>
+<p class="sub">{_esc(data.subtitle)}</p>{EXPLAIN_NOTE if explain else ""}
 <div class="card">{charts["frontier"]}</div>
 {dsr_html}
 {dro_html}
@@ -1899,5 +1905,5 @@ def html_report(data: ChartData, *, extra_rows: dict | None = None, warnings: Se
 <footer>{_esc(data.footnote)}. Returns and volatilities are annualised. Expected returns estimated from history are noisy; treat the frontier as an estimate, not a forecast.</footer>
 </main>
 <script>{_THEME_JS % {"themes": themes, "slots": slots}}</script>
-</body></html>
+{explain}</body></html>
 """

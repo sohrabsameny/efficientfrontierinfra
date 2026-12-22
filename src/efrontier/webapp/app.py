@@ -14,6 +14,7 @@ import streamlit as st
 from efrontier import __version__
 from efrontier.catalogue import REPO_URL
 from efrontier.methods import METHODS, ORDER
+from efrontier.webapp.learn import explain_on_hover
 from efrontier.webapp.state import PUBLIC, page_path
 
 #: Root-level secrets that the data sources read from the environment (never an LLM key).
@@ -21,7 +22,8 @@ SOURCE_SECRETS = ("FRED_API_KEY", "COINGECKO_API_KEY", "COINGECKO_PLAN")
 #: Short menu titles of the method pages.
 MENU_TITLES = {"regimes": "Regimes", "taxloss": "Tax harvesting", "costs": "Trading costs",
                "dfl": "Learned forecasts", "diversity": "Diversity", "signatures": "Signatures",
-               "entropy": "Views and tail risk", "conformal": "Calibrated worst case", "shrinkage": "Covariance",
+               "entropy": "Views and tail risk", "conformal": "Calibrated worst case",
+               "shrinkage": "Covariance shrinkage",
                "hrp": "Risk tree", "causal": "Causal links", "goals": "Goal planner", "reference": "Reference portfolio",
                "audit": "Overfitting audit"}
 
@@ -58,11 +60,13 @@ def main() -> None:
         ],
         "Help": [
             st.Page(page_path("guide"), title="Guide", icon=":material/menu_book:"),
+            st.Page(page_path("glossary"), title="Glossary", icon=":material/dictionary:"),
         ],
     }
     nav = st.navigation(pages, position="top")
     nav.run()
     st.divider()
+    explain_on_hover()
     mode = "public mode: nothing you add is stored" if PUBLIC else "local mode"
     st.caption(f"efrontier v{__version__} · {mode} · [source code]({REPO_URL}) · "
                "for analysis and education, not investment advice")

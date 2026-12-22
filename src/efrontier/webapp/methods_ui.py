@@ -16,6 +16,7 @@ from efrontier.assets import CATEGORIES
 from efrontier.config import parse_config
 from efrontier.data.base import utc_today
 from efrontier.errors import EfrontierError
+from efrontier.glossary import explain, tip
 from efrontier.methods import METHODS, ORDER, MethodResult, base_weights, run_all, run_method
 from efrontier.methods.common import dsr_text
 from efrontier.plotting import SLOTS_DARK, SLOTS_LIGHT
@@ -111,7 +112,8 @@ def asset_picker() -> list[str]:
         selected = st.multiselect("Assets", options, key="assets", persist_state="session",
                                   placeholder="Choose two or more assets",
                                   format_func=lambda k: f"{k} · {by_key[k].name}",
-                                  help="Shared with the Frontier page. The methods use the dates all of them trade.")
+                                  help=tip("asset", "Shared with the Frontier page. The methods use the dates all of "
+                                                    "them trade."))
         st.page_link(page_path("add_assets"), label="Add an asset", icon=":material/add:")
     return selected
 
@@ -145,9 +147,8 @@ def base_choice(key: str, selected) -> tuple[dict | None, str]:
     if st.session_state.get(f"{key}_base") not in options:
         st.session_state.pop(f"{key}_base", None)  # the frontier run was for other assets
     pick = st.radio("Base portfolio", options, format_func=labels.get, key=f"{key}_base", horizontal=True,
-                    help="The mix the method starts from. The frontier run's mix is its maximum-DSR portfolio "
-                         "(maximum Sharpe or minimum variance when there is none); it was fitted on the same "
-                         "history, so compare the strategies with each other rather than reading absolute numbers.")
+                    help=tip("base_portfolio", "The frontier run's mix is its maximum-DSR portfolio (maximum Sharpe "
+                                               "or minimum variance when there is none)"))
     if pick == "frontier" and fr is not None:
         return base_weights(fr)
     return None, "equal weight"
@@ -155,12 +156,14 @@ def base_choice(key: str, selected) -> tuple[dict | None, str]:
 
 def years_slider(key: str, default: float, low: int = 3, high: int = 25) -> float:
     return float(st.slider("History (years)", low, high, int(default), key=f"{key}_years",
-                           help="How far back the prices go; the methods use the dates all the assets trade"))
+                           help=tip("history_years", "How far back the prices go; the methods use the dates all the "
+                                                     "assets trade")))
 
 
 def cost_input(key: str, default: float = 10.0) -> float:
     return float(st.number_input("Trading cost (basis points, one way)", 0.0, 200.0, default, step=1.0,
-                                 key=f"{key}_cost", help="Paid on the weight that changes hands at every trade"))
+                                 key=f"{key}_cost", help=tip("trading_cost", "Paid on the weight that changes hands "
+                                                                             "at every trade")))
 
 
 # --------------------------------------------------------------------------- page
@@ -169,7 +172,7 @@ def cost_input(key: str, default: float = 10.0) -> float:
 def page(key: str, settings_form: Callable[[], object], extra: Callable[[MethodResult], None] | None = None,
          how_to_read: str = "") -> None:
     m = METHODS[key]
-    st.title(m.title)
+    st.title(m.title, help=tip(key))  # each method's glossary entry has the method's key as its id
     st.caption(f"{m.blurb} Measured after trading costs against {BENCHMARK[key]}.")
     selected = asset_picker()
     currency_picker()
@@ -204,38 +207,36 @@ def page(key: str, settings_form: Callable[[], object], extra: Callable[[MethodR
 def show(key: str, result: MethodResult, extra=None, how_to_read: str = "") -> None:
     h, g = result.headline, result.gain
     c1, c2, c3 = st.columns(3)
-    c1.metric(h.get("label", ""), points(result),
-              help=f"{result.start:%b %Y} to {result.end:%b %Y}, in {result.settings.get('base_currency') or 'the quote currencies'}, "
-                   "after trading costs")
+    c1.metric(h.get("label", ""), points(result), help=explain(
+        h.get("label", ""), f"{result.start:%b %Y} to {result.end:%b %Y}, in "
+                            f"{result.settings.get('base_currency') or 'the quote currencies'}, after trading costs"))
     if result.extras.get("cards"):
         for column, (name, text, note) in zip((c2, c3), result.extras["cards"]):
-            column.metric(name, text, help=note)
+            column.metric(name, text, help=explain(name, note, f"method_{key}"))
     elif key == "taxloss":
         a, b = result.strategies["With harvesting"], result.strategies["Without harvesting"]
         pre = None if a.get("before_final_tax_irr") is None or b.get("before_final_tax_irr") is None else \
             a["before_final_tax_irr"] - b["before_final_tax_irr"]
         c2.metric("Before the final sale", "n/a" if pre is None else f"{pre * 100:+.2f} pts a year",
-                  help="The same comparison before the tax on selling everything at the end: harvesting mostly "
-                       "defers tax, so this is the larger number")
+                  help=tip("before_final_sale"))
         c3.metric("Losses harvested", f"{a.get('losses_harvested') or 0:,.0f}",
-                  help=f"Tax credits {a.get('tax_credits') or 0:,.0f}, reinvested as they arose")
+                  help=tip("losses_harvested", f"Tax credits {a.get('tax_credits') or 0:,.0f}, reinvested as they arose"))
     else:
         dsr = g.get("dsr")
         c2.metric("More than luck?", "n/a" if dsr is None else f"DSR {dsr_text(dsr, g.get('confidence', 0.95))}",
-                  help="Deflated Sharpe ratio of the daily gain over the benchmark, deflated for the "
-                       f"{g.get('trials', 1)} variant(s) tried; it passes at {g.get('confidence', 0.95):.0%}")
+                  help=tip("more_than_luck", "The deflated Sharpe ratio of the daily gain over the benchmark, for "
+                                             f"{g.get('trials', 1)} variant(s) tried; it passes at "
+                                             f"{g.get('confidence', 0.95):.0%}"))
         ir = g.get("information_ratio")
-        c3.metric("Information ratio", "n/a" if ir is None else f"{ir:.2f}",
-                  help="The average daily gain over the benchmark, a year, divided by its volatility (tracking "
-                       "error). It uses arithmetic returns, so when the volatilities differ it can differ in sign "
-                       "from the growth difference.")
+        c3.metric("Information ratio", "n/a" if ir is None else f"{ir:.2f}", help=tip("information_ratio"))
     st.caption(f"{_cap(h.get('text', ''))}. {_cap(h.get('detail', ''))}. Verdict: {result.gain_verdict}.")
     st.plotly_chart(growth_figure(result), key=f"{key}_growth", config={"displaylogo": False})
     table = pd.DataFrame(result.strategies).T.apply(pd.to_numeric, errors="coerce")
     table[[c for c in table.columns if c in MONEY]] = table[[c for c in table.columns if c in MONEY]].round(0)
     st.dataframe(table, column_config={
         c: st.column_config.NumberColumn(NAMES.get(c, c), format="percent" if c in PERCENT else
-                                         "localized" if c in MONEY else FORMATS.get(c, "%.2f"))
+                                         "localized" if c in MONEY else FORMATS.get(c, "%.2f"),
+                                         help=explain(NAMES.get(c, c), page=f"method_{key}"))
         for c in table.columns}, alt=f"{result.title}: every strategy's statistics")
     if extra is not None:
         extra(result)
@@ -339,10 +340,12 @@ def heat_figure(frame: pd.DataFrame, title: str, x_title: str, y_title: str, hov
 def weights_view(result: MethodResult, key: str = "weights", caption: str = "Weights at the latest month end") -> None:
     """The latest target weights, one row per asset."""
     table = result.tables[key]
-    st.markdown(f"**{caption}**")
+    st.markdown(f"**{caption}**", help=explain(caption, page=f"method_{result.method}"))
     st.dataframe(table, hide_index=True, column_config={
-        "asset": st.column_config.TextColumn("Asset", pinned=True), "name": "Name",
-        **{c: st.column_config.NumberColumn(NAMES.get(c, c[:1].upper() + c[1:]), format="percent")
+        "asset": st.column_config.TextColumn("Asset", pinned=True, help=tip("asset")),
+        "name": st.column_config.Column("Name", help=tip("name")),
+        **{c: st.column_config.NumberColumn(NAMES.get(c, _cap(c)), format="percent",
+                                            help=explain(NAMES.get(c, _cap(c)), page=f"method_{result.method}"))
            for c in table.columns if c not in ("asset", "name")}}, alt=caption)
 
 
@@ -351,7 +354,7 @@ def weights_view(result: MethodResult, key: str = "weights", caption: str = "Wei
 
 def glance(result) -> None:
     """The 'Methods at a glance' strip under the frontier results."""
-    st.subheader("Methods at a glance")
+    st.subheader("Methods at a glance", help=tip("glance"))
     weights, label = base_weights(result)
     assets = list(result.inputs.assets)
     tag = _tag(assets, result.config.data.base_currency)
@@ -388,6 +391,6 @@ def glance(result) -> None:
                 if r is None:
                     st.caption(f"Not computed: {summary.errors.get(k, 'no result')}")
                 else:
-                    st.metric(r.headline.get("label", ""), points(r))
+                    st.metric(r.headline.get("label", ""), points(r), help=explain(r.headline.get("label", "")))
                     st.caption(f"{_cap(r.headline.get('detail', ''))}. {_cap(r.gain_verdict)}.")
                 st.page_link(page_path(m.page), label="Open", icon=":material/arrow_forward:")

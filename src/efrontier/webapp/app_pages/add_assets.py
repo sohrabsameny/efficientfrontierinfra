@@ -12,6 +12,7 @@ from efrontier.assets import CATEGORIES, CATEGORY_LABELS, AssetSpec
 from efrontier.data.fred import API_KEY_ENV as FRED_API_KEY_ENV
 from efrontier.data.manual import parse_series, read_table, template_csv
 from efrontier.errors import EfrontierError
+from efrontier.glossary import tip
 from efrontier.plotting import DARK, LIGHT
 from efrontier.webapp.components import dark_mode
 from efrontier.webapp.state import (
@@ -37,7 +38,7 @@ SYMBOL_HELP = {
 }
 
 ws = workspace()
-st.title("Add assets")
+st.title("Add assets", help=tip("add_asset"))
 st.caption(privacy_note())
 
 
@@ -83,29 +84,34 @@ with tab_own:
                                file_name=f"efrontier_template_{kind}_v{__version__}.csv", mime="text/csv",
                                on_click="ignore", icon=":material/download:", key=f"tpl_{kind}")
     upload = st.file_uploader("Upload a file", type=["csv", "tsv", "txt", "xlsx"], key=f"own_file_{own_v}",
-                              help="CSV, TSV or text with any common separator, or an Excel workbook (.xlsx)")
+                              help=tip("upload", "CSV, TSV or text with any common separator, or an Excel workbook "
+                                                 "(.xlsx)"))
     pasted = st.text_area("Or paste the data", height=150, key=f"own_paste_{own_v}", max_chars=5_000_000,
-                          placeholder="date,close\n2024-01-31,101.20\n2024-02-29,103.75\n2024-03-31,102.10")
+                          placeholder="date,close\n2024-01-31,101.20\n2024-02-29,103.75\n2024-03-31,102.10",
+                          help=tip("paste"))
     c1, c2, c3 = st.columns(3)
-    key = c1.text_input("Key", key=f"own_key_{own_v}", placeholder="MYFUND", max_chars=40,
-                        help="A short code for configs and charts: letters, digits and . _ - = ^ +")
-    name = c2.text_input("Name", key=f"own_name_{own_v}", placeholder="My fund")
+    key = c1.text_input("Key", key=f"own_key_{own_v}", placeholder="MYFUND", max_chars=40, help=tip("key"))
+    name = c2.text_input("Name", key=f"own_name_{own_v}", placeholder="My fund", help=tip("name"))
     currency = c3.text_input("Currency", key=f"own_ccy_{own_v}", placeholder="USD", max_chars=3,
-                             help="ISO code of the values. Runs convert it to the base currency. Leave empty to use "
-                                  "the values as they are.")
+                             help=tip("priced_in", "ISO code of the values. Runs convert it to the base currency. "
+                                                   "Leave empty to use the values as they are."))
     c4, c5, c5b, c6 = st.columns([2, 1, 1, 1])
     values = c4.segmented_control("The values are", list(VALUE_LABELS), format_func=VALUE_LABELS.get,
-                                  default="prices", key=f"own_values_{own_v}", required=True)
-    asset_class = c5.selectbox("Asset class", ASSET_CLASSES, index=ASSET_CLASSES.index("other"), key=f"own_class_{own_v}")
+                                  default="prices", key=f"own_values_{own_v}", required=True, help=tip("values_are"))
+    asset_class = c5.selectbox("Asset class", ASSET_CLASSES, index=ASSET_CLASSES.index("other"), key=f"own_class_{own_v}",
+                               help=tip("type"))
     category = c5b.selectbox("Category", [None, *CATEGORIES], format_func=_category_label, key=f"own_cat_{own_v}",
-                             help=CATEGORY_HELP)
+                             help=tip("category", CATEGORY_HELP))
     order = c6.selectbox("Date order", list(ORDERS), format_func=ORDERS.get, key=f"own_order_{own_v}",
-                         help="Only matters for dates such as 03/04/2024; ISO dates (2024-04-03) are never ambiguous")
+                         help=tip("date_order", "Only matters for dates such as 03/04/2024; ISO dates (2024-04-03) "
+                                                "are never ambiguous"))
     with st.expander("Columns and sheet", icon=":material/view_column:"):
         e1, e2, e3 = st.columns(3)
-        date_col = e1.text_input("Date column", key=f"own_date_col_{own_v}", placeholder="detected")
-        value_col = e2.text_input("Value column", key=f"own_value_col_{own_v}", placeholder="detected")
-        sheet = e3.text_input("Excel sheet", key=f"own_sheet_{own_v}", placeholder="first sheet")
+        date_col = e1.text_input("Date column", key=f"own_date_col_{own_v}", placeholder="detected",
+                                 help=tip("date_column"))
+        value_col = e2.text_input("Value column", key=f"own_value_col_{own_v}", placeholder="detected",
+                                  help=tip("value_column"))
+        sheet = e3.text_input("Excel sheet", key=f"own_sheet_{own_v}", placeholder="first sheet", help=tip("excel_sheet"))
 
     data, filename = None, None
     if upload is not None:
@@ -123,7 +129,7 @@ with tab_own:
             st.error(str(exc), icon=":material/error:")
         else:
             with st.container(border=True):
-                st.markdown("**Preview**")
+                st.markdown("**Preview**", help=tip("preview"))
                 st.text(parsed.summary_text())
                 for w in parsed.warnings:
                     st.warning(w, icon=":material/warning:")
@@ -141,7 +147,8 @@ with tab_own:
             exists = bool(key.strip()) and ws.registry.by_key(key.strip()) is not None
             overwrite = False
             if exists:
-                overwrite = st.checkbox(f"Replace the existing asset '{key.strip()}'", key=f"own_overwrite_{own_v}")
+                overwrite = st.checkbox(f"Replace the existing asset '{key.strip()}'", key=f"own_overwrite_{own_v}",
+                                        help=tip("export_import"))
             if st.button("Add to your assets", type="primary", icon=":material/add:", key="own_add",
                          disabled=not key.strip() or (exists and not overwrite)):
                 try:
@@ -163,9 +170,10 @@ with tab_own:
 # --------------------------------------------------------------------------- market symbol
 with tab_symbol:
     st.markdown("Add any symbol that a market-data source knows, with a check that prices come back.")
-    provider = st.selectbox("Source", list(SOURCES), format_func=SOURCES.get, key="mkt_provider")
+    provider = st.selectbox("Source", list(SOURCES), format_func=SOURCES.get, key="mkt_provider", help=tip("source"))
     if provider == "yahoo":
-        q = st.text_input("Search Yahoo Finance", key="mkt_query", placeholder="company, fund or index name")
+        q = st.text_input("Search Yahoo Finance", key="mkt_query", placeholder="company, fund or index name",
+                          help=tip("yahoo_search"))
         if q.strip():
             try:
                 hits = ws.source("yahoo").search(q.strip(), limit=8)
@@ -188,17 +196,19 @@ with tab_symbol:
                 st.caption("Select a row to use its symbol.")
             else:
                 st.caption("No matches.")
-    symbol = st.text_input("Symbol", key=f"mkt_symbol_{mkt_v}", help=SYMBOL_HELP[provider])
+    symbol = st.text_input("Symbol", key=f"mkt_symbol_{mkt_v}", help=tip("symbol", SYMBOL_HELP[provider]))
     if provider == "fred" and _fred_keyless():
         st.caption("No FRED API key is set (FRED_API_KEY), so FRED's keyless download is used. It often does not "
                    "answer cloud servers; the check then stops after about 20 seconds.")
     m1, m2, m3, m3b, m4 = st.columns(5)
-    mkey = m1.text_input("Key", key=f"mkt_key_{mkt_v}", placeholder="default: the symbol", max_chars=40)
-    mname = m2.text_input("Name", key=f"mkt_name_{mkt_v}", placeholder="default: from the source")
-    mclass = m3.selectbox("Asset class", ASSET_CLASSES, index=ASSET_CLASSES.index("other"), key=f"mkt_class_{mkt_v}")
+    mkey = m1.text_input("Key", key=f"mkt_key_{mkt_v}", placeholder="default: the symbol", max_chars=40, help=tip("key"))
+    mname = m2.text_input("Name", key=f"mkt_name_{mkt_v}", placeholder="default: from the source", help=tip("name"))
+    mclass = m3.selectbox("Asset class", ASSET_CLASSES, index=ASSET_CLASSES.index("other"), key=f"mkt_class_{mkt_v}",
+                          help=tip("type"))
     mcat = m3b.selectbox("Category", [None, *CATEGORIES], format_func=_category_label, key=f"mkt_cat_{mkt_v}",
-                         help=CATEGORY_HELP)
-    mccy = m4.text_input("Currency", key=f"mkt_ccy_{mkt_v}", placeholder="from the source", max_chars=3)
+                         help=tip("category", CATEGORY_HELP))
+    mccy = m4.text_input("Currency", key=f"mkt_ccy_{mkt_v}", placeholder="from the source", max_chars=3,
+                         help=tip("priced_in"))
     if st.button("Check and add", type="primary", icon=":material/add:", key="mkt_add", disabled=not symbol.strip()):
         sym = symbol.strip()
         try:
@@ -235,14 +245,15 @@ with tab_llm:
                 icon=":material/key:")
     l1, l2, l3 = st.columns([1, 2, 2])
     l1.selectbox("Provider", ["auto", "anthropic", "openrouter"], key="llm_provider", persist_state="session",
-                 help="auto reads the provider from the key prefix: sk-ant- or sk-or-")
+                 help=tip("provider", "auto reads the provider from the key prefix: sk-ant- or sk-or-"))
     l2.text_input("API key", type="password", key="llm_key", persist_state="session", autocomplete="off",
-                  placeholder="sk-ant-... or sk-or-...")
+                  placeholder="sk-ant-... or sk-or-...", help=tip("api_key"))
     l3.text_input("Model (optional)", key="llm_model", persist_state="session",
-                  placeholder="claude-sonnet-5-5 or anthropic/claude-sonnet-5.5")
+                  placeholder="claude-sonnet-5-5 or anthropic/claude-sonnet-5.5", help=tip("model"))
     query = st.text_input("Describe the asset", key="llm_query",
-                          placeholder="Emaar Properties, the Arbitrum token, an MSCI World ETF in euros ...")
-    hint = st.text_input("Preferred key (optional)", key="llm_hint", max_chars=40)
+                          placeholder="Emaar Properties, the Arbitrum token, an MSCI World ETF in euros ...",
+                          help=tip("describe_asset"))
+    hint = st.text_input("Preferred key (optional)", key="llm_hint", max_chars=40, help=tip("preferred_key"))
     if st.button("Find it", type="primary", icon=":material/search:", key="llm_go", disabled=not query.strip()):
         try:
             llm = llm_provider()
@@ -257,7 +268,7 @@ with tab_llm:
     proposal = st.session_state.get("proposal")
     if proposal is not None:
         with st.container(border=True):
-            st.markdown("**Proposal**")
+            st.markdown("**Proposal**", help=tip("proposal"))
             st.code(proposal.describe(), language=None)
             if proposal.confidence < 0.7:
                 st.warning("Low confidence: check the source and the alternatives before adding it.",

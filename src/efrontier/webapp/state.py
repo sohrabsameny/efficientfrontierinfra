@@ -24,6 +24,7 @@ from efrontier.config import parse_config
 from efrontier.data import BASE_CURRENCIES
 from efrontier.data.base import DataSource
 from efrontier.data.fx import latest_cash_rate
+from efrontier.glossary import tip
 from efrontier.llm.providers import LLMProvider, make_provider
 from efrontier.pipeline import RunResult, Workspace, run
 
@@ -105,9 +106,10 @@ def currency_picker() -> str:
     return st.selectbox(
         "Base currency", list(BASE_CURRENCIES), key="set_ccy", persist_state="session", width=260,
         format_func=lambda c: f"{c} · {BASE_CURRENCIES[c]}", on_change=_currency_changed,
-        help="Every price is converted to this currency at the exchange rate of its day, so returns and risk are "
-             "those of an investor who counts in it. Changing it also sets the fixed risk-free rate to that "
-             "currency's latest short-term rate. The rates are on the Exchange rates page.")
+        help=tip("base_currency", "Every price is converted to this currency at the exchange rate of its day, so "
+                                  "returns and risk are those of an investor who counts in it. Changing it also sets "
+                                  "the fixed risk-free rate to that currency's latest short-term rate. The rates are "
+                                  "on the Exchange rates page."))
 
 
 def queue_asset(key: str) -> None:

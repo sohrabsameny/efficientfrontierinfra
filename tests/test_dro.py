@@ -287,6 +287,7 @@ def test_run_report_tables_and_charts(workspace, tmp_path):
     assert dro_png(data, tmp_path / "dro.png") is True and (tmp_path / "dro.png").stat().st_size > 20_000
     assert robust_png(data, tmp_path / "robust.png") is True and (tmp_path / "robust.png").stat().st_size > 20_000
     html = html_page(res)
+    assert "efrontierHover({" in html and "Rest the pointer on any phrase" in html  # the learning cards, offline
     assert "Wasserstein DRO (minimax)" in html and 'id="dro_path"' in html and 'id="robust"' in html
     data.dro = None
     assert dro_path_plotly(data) is None and dro_cv_plotly(data) is None and robust_plotly(data) is None

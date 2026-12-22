@@ -12,12 +12,22 @@ from efrontier import __version__
 from efrontier import catalogue as cat
 from efrontier.assets import CATEGORIES
 from efrontier.errors import EfrontierError
+from efrontier.glossary import tip
 from efrontier.plotting import DARK, LIGHT
 from efrontier.webapp.components import dark_mode, share_link
 from efrontier.webapp.state import PUBLIC, page_path, privacy_note, queue_asset, workspace
 
 ws = workspace()
-st.title("Your assets")
+COLUMNS = {"key": ("Key", "key"), "name": ("Name", "name"), "category": ("Category", "category"), "type": ("Type", "type"),
+           "source": ("Source", "source"), "currency": ("Priced in", "priced_in"), "added": ("Added", "added_date"),
+           "from": ("From", "origin"), "aliases": ("Aliases", "aliases")}
+
+
+def columns(frame: pd.DataFrame) -> dict:
+    return {c: st.column_config.Column(COLUMNS[c][0], help=tip(COLUMNS[c][1])) for c in frame.columns}
+
+
+st.title("Your assets", help=tip("your_assets"))
 st.caption(privacy_note())
 
 mine = ws.registry.entries(include_builtin=False)
@@ -30,7 +40,7 @@ else:
         "currency": e.currency or "", "added": str(e.added_at)[:10] if getattr(e, "added_at", None) else "",
     } for e in mine])
     event = st.dataframe(frame, key="lib_table", on_select="rerun", selection_mode="single-row", hide_index=True,
-                         alt="Assets you added")
+                         column_config=columns(frame), alt="Assets you added")
     rows = event.selection.rows if event is not None else []
     if not rows:
         st.caption("Select a row to preview the asset's prices, use it, suggest it for the shared catalogue or "
@@ -75,7 +85,7 @@ else:
             if share_note:
                 st.caption(share_note)
 
-st.subheader("Export and import")
+st.subheader("Export and import", help=tip("export_import"))
 st.markdown("A bundle is one JSON file with your assets and the data you imported. "
             + ("Download it before you close this page, and import it next time." if PUBLIC
                else "Use it to move your assets to another machine."))
@@ -83,9 +93,9 @@ with st.container(horizontal=True):
     st.download_button("Export your assets (JSON)", data=lambda: json.dumps(ws.export_bundle(), indent=2),
                        file_name=f"efrontier_assets_v{__version__}.json", mime="application/json",
                        on_click="ignore", icon=":material/download:", disabled=not mine, key="lib_export")
-bundle = st.file_uploader("Import a bundle", type=["json"], key="lib_bundle")
+bundle = st.file_uploader("Import a bundle", type=["json"], key="lib_bundle", help=tip("export_import"))
 if bundle is not None:
-    overwrite = st.checkbox("Replace assets with the same key", key="lib_overwrite")
+    overwrite = st.checkbox("Replace assets with the same key", key="lib_overwrite", help=tip("export_import"))
     if st.button("Import", type="primary", icon=":material/upload:", key="lib_import"):
         try:
             keys = ws.import_bundle(bundle.getvalue(), overwrite=overwrite)
@@ -100,7 +110,7 @@ with st.expander("Built-in and shared assets", icon=":material/public:"):
                     key=lambda e: (rank.get(e.category or "other", len(rank)), e.key.lower()))
     st.caption("Everyone can use these. The shared catalogue grows from visitors' suggestions that the maintainer "
                f"approves: [suggestions on GitHub]({cat.SUGGESTIONS_URL}).")
-    st.dataframe(pd.DataFrame([{"category": e.category_label, "key": e.key, "name": e.name, "type": e.instrument_type,
-                                "source": e.source_ref, "from": "built in" if e.origin == "builtin" else "shared catalogue",
-                                "aliases": ", ".join(e.aliases)} for e in shared]),
-                 hide_index=True, alt="Built-in and shared assets")
+    frame = pd.DataFrame([{"category": e.category_label, "key": e.key, "name": e.name, "type": e.instrument_type,
+                           "source": e.source_ref, "from": "built in" if e.origin == "builtin" else "shared catalogue",
+                           "aliases": ", ".join(e.aliases)} for e in shared])
+    st.dataframe(frame, hide_index=True, column_config=columns(frame), alt="Built-in and shared assets")

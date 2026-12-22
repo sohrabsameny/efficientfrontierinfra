@@ -9,9 +9,11 @@ import streamlit as st
 
 from efrontier.assets import CATEGORIES, CATEGORY_LABELS
 from efrontier.errors import EfrontierError
+from efrontier.glossary import tip
 from efrontier.optimize.portfolios import LABELS as REFERENCE_LABELS
 from efrontier.optimize.portfolios import REFERENCE
 from efrontier.webapp import components
+from efrontier.webapp.learn import explain_asset
 from efrontier.webapp.methods_ui import glance
 from efrontier.webapp.state import DEFAULT_ASSETS, compute, currency_picker, follow_currency, page_path, take_queued_assets, workspace
 
@@ -32,9 +34,9 @@ SR0_FROM = {
 }
 
 ws = workspace()
-st.title("Efficient frontier")
+st.title("Efficient frontier", help=tip("efficient_frontier"))
 st.caption("The best expected return for each level of risk, from the assets you choose. Prices come from public "
-           "market data or from data you add yourself.")
+           "market data or from data you add yourself. Rest the pointer on any phrase to learn what it means.")
 
 # ---- assets, in category order (yours first within each category)
 entries = ws.registry.entries()
@@ -55,14 +57,15 @@ st.session_state["assets"] = list(dict.fromkeys([*current, *queued]))
 present = [c for c in CATEGORIES if any(e.category == c for e in ordered)]
 chosen = st.pills("Categories", present, selection_mode="multi", format_func=CATEGORY_LABELS.get,
                   key="asset_categories",
-                  help="List only these categories below. Assets you already chose stay chosen.") or []
+                  help=tip("category", "List only these categories below. Assets you already chose stay chosen.")) or []
 options = [k for k in all_options if not chosen or by_key[k].category in chosen or k in st.session_state["assets"]]
 
 with st.container(horizontal=True, vertical_alignment="bottom"):
     selected = st.multiselect(
         "Assets", options, key="assets", persist_state="session", placeholder="Choose two or more assets",
         format_func=lambda k: f"{k} · {names.get(k, k)}",
-        help="Built-in assets, the shared catalogue and the ones you added, in category order. Type to search.",
+        help=tip("asset", "Built-in assets, the shared catalogue and the ones you added, in category order. Type to "
+                          "search."),
     )
     st.page_link(page_path("add_assets"), label="Add an asset", icon=":material/add:")
 with st.expander("Assets by category", icon=":material/category:"):
@@ -71,8 +74,13 @@ with st.expander("Assets by category", icon=":material/category:"):
         "category": e.category_label, "asset": e.key, "name": e.name, "type": e.instrument_type,
         "currency": e.currency or "", "source": e.source_ref, "yours": e.key in mine_keys,
     } for e in shown]), hide_index=True, column_config={
-        "category": "Category", "asset": st.column_config.TextColumn("Asset", pinned=True), "name": "Name",
-        "type": "Type", "currency": "Priced in", "source": "Source", "yours": st.column_config.CheckboxColumn("Added by you"),
+        "category": st.column_config.Column("Category", help=tip("category")),
+        "asset": st.column_config.TextColumn("Asset", pinned=True, help=tip("asset")),
+        "name": st.column_config.Column("Name", help=tip("name")),
+        "type": st.column_config.Column("Type", help=tip("type")),
+        "currency": st.column_config.Column("Priced in", help=tip("priced_in")),
+        "source": st.column_config.Column("Source", help=tip("source")),
+        "yours": st.column_config.CheckboxColumn("Added by you", help=tip("added_by_you")),
     }, alt="Assets by category")
 
 # ---- per-asset settings, kept between runs
@@ -110,126 +118,141 @@ with st.form("frontier_settings"):
     c1, c2, c3 = st.columns(3, gap="large")
     with c1:
         years = st.slider("History (years)", 1, 25, 5, key="set_years", persist_state="session",
-                          help="How far back the price history goes")
+                          help=tip("history_years"))
         frequency = st.selectbox("Return frequency", list(FREQUENCIES), format_func=FREQUENCIES.get, key="set_freq",
                                  persist_state="session",
-                                 help="Weekly is a good default. Use monthly or auto when your own data is monthly.")
+                                 help=tip("return_frequency", "Weekly is a good default. Use monthly or auto when "
+                                                              "your own data is monthly."))
     with c2:
         rf_pct = st.number_input("Risk-free rate (% a year)", value=4.0, step=0.25, format="%.2f", key="set_rf",
-                                 persist_state="session", help="For the Sharpe ratio, the maximum-Sharpe portfolio "
-                                 "and the capital market line")
+                                 persist_state="session", help=tip("risk_free_rate", "For the Sharpe ratio, the "
+                                                                                     "maximum-Sharpe portfolio and "
+                                                                                     "the capital market line"))
         mean = st.selectbox("Expected returns", list(MEANS), format_func=MEANS.get, key="set_mean",
-                            persist_state="session")
+                            persist_state="session", help=tip("expected_returns_setting"))
         covariance = st.selectbox("Covariance", list(COVARIANCES), format_func=COVARIANCES.get, key="set_cov",
                                   persist_state="session",
-                                  help="Ledoit-Wolf shrinkage gives steadier weights than the sample estimate")
+                                  help=tip("covariance", "Ledoit-Wolf shrinkage gives steadier weights than the "
+                                                         "sample estimate"))
     with c3:
-        long_only = st.toggle("Long-only (no short selling)", True, key="set_long", persist_state="session")
-        max_w = st.slider("Maximum weight per asset (%)", 5, 100, 100, step=5, key="set_maxw", persist_state="session")
+        long_only = st.toggle("Long-only (no short selling)", True, key="set_long", persist_state="session",
+                              help=tip("long_only"))
+        max_w = st.slider("Maximum weight per asset (%)", 5, 100, 100, step=5, key="set_maxw", persist_state="session",
+                          help=tip("max_weight"))
         compare = st.checkbox("Also draw the frontier with short selling allowed", key="set_compare",
-                              persist_state="session")
+                              persist_state="session", help=tip("unconstrained"))
 
     with st.expander("More settings", icon=":material/tune:"):
-        st.markdown("**Per asset**: weight limits and your own expected returns (leave blank to use the estimate).")
+        st.markdown("**Per asset**: weight limits and your own expected returns (leave blank to use the estimate).",
+                    help=tip("per_asset"))
         per_asset = st.data_editor(
             _per_asset_frame(selected), hide_index=True, key=f"per_asset_{ver}_{'|'.join(selected)}",
             column_config={
-                "asset": st.column_config.TextColumn("Asset", disabled=True),
-                "name": st.column_config.TextColumn("Name", disabled=True),
-                "min_pct": st.column_config.NumberColumn("Min weight %", step=1.0, format="%.1f"),
-                "max_pct": st.column_config.NumberColumn("Max weight %", step=1.0, format="%.1f"),
+                "asset": st.column_config.TextColumn("Asset", disabled=True, help=tip("asset")),
+                "name": st.column_config.TextColumn("Name", disabled=True, help=tip("name")),
+                "min_pct": st.column_config.NumberColumn("Min weight %", step=1.0, format="%.1f", help=tip("min_weight")),
+                "max_pct": st.column_config.NumberColumn("Max weight %", step=1.0, format="%.1f", help=tip("max_weight")),
                 "view_pct": st.column_config.NumberColumn("Expected return % a year (your view)", step=0.5,
-                                                          format="%.2f"),
+                                                          format="%.2f", help=tip("own_view")),
             }, alt="Per-asset weight limits and expected-return views",
         )
-        st.markdown("**Group limits**: total weight of several assets, such as crypto at most 10%.")
+        st.markdown("**Group limits**: total weight of several assets, such as crypto at most 10%.",
+                    help=tip("group_limits"))
         groups = st.data_editor(
             pd.DataFrame(saved_groups, columns=["name", "assets", "min_pct", "max_pct"]).astype(
                 {"name": "string", "assets": "string", "min_pct": "float64", "max_pct": "float64"}),
             num_rows="dynamic", hide_index=True, key=f"groups_editor_{ver}",
             column_config={
-                "name": st.column_config.TextColumn("Group", required=True),
-                "assets": st.column_config.TextColumn("Assets (comma-separated keys)", required=True),
-                "min_pct": st.column_config.NumberColumn("Min %", format="%.1f"),
-                "max_pct": st.column_config.NumberColumn("Max %", format="%.1f"),
+                "name": st.column_config.TextColumn("Group", required=True, help=tip("group_limits")),
+                "assets": st.column_config.TextColumn("Assets (comma-separated keys)", required=True,
+                                                      help=tip("group_limits")),
+                "min_pct": st.column_config.NumberColumn("Min %", format="%.1f", help=tip("group_limits")),
+                "max_pct": st.column_config.NumberColumn("Max %", format="%.1f", help=tip("group_limits")),
             }, alt="Group weight limits",
         )
-        st.markdown("**Your portfolios**: allocations to compare with the frontier (weights in %, rescaled to 100%).")
+        st.markdown("**Your portfolios**: allocations to compare with the frontier (weights in %, rescaled to 100%).",
+                    help=tip("your_portfolios"))
         customs = st.data_editor(
             _customs_frame(selected), num_rows="dynamic", hide_index=True, key=f"customs_{ver}_{'|'.join(selected)}",
-            column_config={"name": st.column_config.TextColumn("Name", required=True),
-                           **{k: st.column_config.NumberColumn(k, format="%.1f") for k in selected}},
+            column_config={"name": st.column_config.TextColumn("Name", required=True, help=tip("name")),
+                           **{k: st.column_config.NumberColumn(k, format="%.1f", help=explain_asset(k)) for k in selected}},
             alt="Your own portfolios",
         )
         d1, d2, d3 = st.columns(3, gap="large")
         with d1:
             references = st.multiselect("Reference portfolios", list(REFERENCE), default=list(REFERENCE),
-                                        format_func=REFERENCE_LABELS.get, key="set_refs", persist_state="session")
+                                        format_func=REFERENCE_LABELS.get, key="set_refs", persist_state="session",
+                                        help=tip("reference_portfolios"))
             start = st.date_input("Start date (optional)", value=None, key="set_start", persist_state="session",
-                                  help="Overrides the history slider")
+                                  help=tip("start_date", "Overrides the history slider"))
             end = st.date_input("End date (optional)", value=None, key="set_end", persist_state="session",
-                                help="Default: today")
+                                help=tip("end_date", "Default: today"))
         with d2:
-            points = st.slider("Frontier points", 20, 300, 100, step=10, key="set_points", persist_state="session")
+            points = st.slider("Frontier points", 20, 300, 100, step=10, key="set_points", persist_state="session",
+                               help=tip("frontier_points"))
             cloud = st.slider("Random portfolios in the background", 0, 20000, 4000, step=500, key="set_cloud",
-                              persist_state="session")
+                              persist_state="session", help=tip("random_portfolios"))
             halflife = st.number_input("EWMA half-life (periods, 0 for the default)", min_value=0.0, value=0.0,
-                                       step=1.0, key="set_halflife", persist_state="session")
+                                       step=1.0, key="set_halflife", persist_state="session", help=tip("halflife"))
         with d3:
             sharpe_cloud = st.toggle("Colour the random portfolios by Sharpe ratio", False, key="set_sharpe_cloud",
-                                     persist_state="session")
-            log_growth = st.toggle("Growth charts on a log scale", True, key="set_log", persist_state="session")
-            show_cml = st.toggle("Capital market line", True, key="set_cml", persist_state="session")
+                                     persist_state="session", help=tip("sharpe_cloud"))
+            log_growth = st.toggle("Growth charts on a log scale", True, key="set_log", persist_state="session",
+                                   help=tip("log_scale"))
+            show_cml = st.toggle("Capital market line", True, key="set_cml", persist_state="session", help=tip("cml"))
         st.markdown("**Deflated Sharpe ratio**: the portfolio most likely to beat luck, after allowing for how many "
-                    "independent tries were made and for skewness and fat tails.")
+                    "independent tries were made and for skewness and fat tails.", help=tip("dsr"))
         e1, e2, e3 = st.columns(3, gap="large")
         with e1:
             dsr_on = st.toggle("Find the highest-DSR portfolio", True, key="set_dsr", persist_state="session",
-                               help="Marks the portfolio with the highest deflated Sharpe ratio on the charts")
+                               help=tip("dsr_switch"))
             dsr_search = st.radio("Search among", list(DSR_SEARCH), format_func=DSR_SEARCH.get, key="set_dsr_search",
-                                  persist_state="session")
+                                  persist_state="session", help=tip("search_among"))
         with e2:
             sr0_from = st.radio(
                 "SR\u2080 (the best Sharpe ratio expected without skill) from", list(SR0_FROM), format_func=SR0_FROM.get,
                 key="set_dsr_sr0", persist_state="session",
-                help="Resamples: your own search, rerun on 200 resamples of the returns with every mean removed, so it "
-                     "follows your limits and the number of assets. The other two use the paper's formula with that N.")
+                help=tip("sr0", "Resamples: your own search, rerun on 200 resamples of the returns with every mean "
+                                "removed, so it follows your limits and the number of assets. The other two use the "
+                                "paper's formula with that N."))
             dsr_trials = st.number_input(
                 "Your own N (0 = use the choice above)", min_value=0.0, value=0.0, step=1.0, format="%.1f",
                 key="set_dsr_trials", persist_state="session",
-                help="To deflate for everything you tried, count each set of assets, history window and estimator.")
+                help=tip("trials_n", "To deflate for everything you tried, count each set of assets, history window "
+                                     "and estimator."))
         with e3:
             dsr_conf = st.slider("Confidence (%)", 80, 99, 95, key="set_dsr_conf", persist_state="session",
-                                 help="The DSR a portfolio needs to count as more than luck")
+                                 help=tip("confidence"))
             dsr_var = st.number_input(
                 "Variance of trial Sharpe ratios, with an N (0 = 1/(T-1))", min_value=0.0, value=0.0, step=0.05,
                 format="%.3f", key="set_dsr_var", persist_state="session",
-                help="Used when SR\u2080 comes from an N: the variance of the annualised Sharpe ratios across your "
-                     "trials, as in the paper (0.5 in its example). 0 uses 1/(T-1) per period, the variance of a "
-                     "Sharpe ratio estimate without skill.")
+                help=tip("trials_variance", "Used when SR₀ comes from an N: the variance of the annualised Sharpe "
+                                            "ratios across your trials, as in the paper (0.5 in its example). 0 uses "
+                                            "1/(T-1) per period, the variance of a Sharpe ratio estimate without "
+                                            "skill."))
         st.markdown("**Wasserstein DRO**: the portfolio with the best worst case over every return distribution close "
-                    "to the history (minimax), and the robust mean-variance frontier.")
+                    "to the history (minimax), and the robust mean-variance frontier.", help=tip("dro"))
         f1, f2, f3 = st.columns(3, gap="large")
         with f1:
             dro_on = st.toggle("Find the Wasserstein DRO portfolio", True, key="set_dro", persist_state="session",
-                               help="Marks the minimax portfolio (best worst-case mean loss plus CVaR) on the charts")
+                               help=tip("dro_switch"))
             robust_on = st.toggle("Robust mean-variance frontier", True, key="set_dro_robust", persist_state="session",
-                                  help="Worst-case return and volatility over a ball of the same radius")
+                                  help=tip("robust_frontier"))
         with f2:
             dro_radius = st.number_input(
                 "Your own radius (0 = cross-validation)", min_value=0.0, max_value=10.0, value=0.0, step=0.01,
                 format="%.3f", key="set_dro_radius", persist_state="session",
-                help="In median asset volatilities a period, so the same value fits daily, weekly and monthly data: "
-                     "0.1 lets the historical returns move by a tenth of a typical asset's volatility on average. "
-                     "0 chooses the radius by blocked cross-validation.")
+                help=tip("radius", "In median asset volatilities a period, so the same value fits daily, weekly and "
+                                   "monthly data: 0.1 lets the historical returns move by a tenth of a typical "
+                                   "asset's volatility on average. 0 chooses the radius by blocked cross-validation."))
             dro_folds = st.slider("Cross-validation folds", 2, 10, 5, key="set_dro_folds", persist_state="session",
-                                  help="Blocks of consecutive returns; each block needs at least 20 returns")
+                                  help=tip("cross_validation", "Blocks of consecutive returns; each block needs at "
+                                                               "least 20 returns"))
         with f3:
             dro_rho = st.number_input("Weight of the CVaR", min_value=0.0, max_value=100.0, value=1.0, step=0.5,
-                                      key="set_dro_rho", persist_state="session",
-                                      help="The objective is mean loss + this weight x CVaR")
+                                      key="set_dro_rho", persist_state="session", help=tip("cvar_weight"))
             dro_level = st.slider("CVaR level (%)", 80, 99, 95, key="set_dro_level", persist_state="session",
-                                  help="95 averages the losses of the worst 5% of periods")
+                                  help=tip("cvar_level", "95 averages the losses of the worst 5% of periods"))
 
     submitted = st.form_submit_button("Compute frontier", type="primary", icon=":material/play_arrow:")
 

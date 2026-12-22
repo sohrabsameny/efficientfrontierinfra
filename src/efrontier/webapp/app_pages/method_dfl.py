@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.methods.dfl import DFLSettings
 from efrontier.webapp import methods_ui as ui
 
@@ -18,21 +19,21 @@ def settings_form() -> DFLSettings:
         cost = ui.cost_input(KEY)
     with c2:
         lookbacks = st.multiselect("Trend features (days)", LOOKBACKS, [252, 63], key="dfl_lookbacks",
-                                   help="Each asset's mean daily return over these windows")
-        train = st.slider("First training (months)", 24, 72, 36, step=6, key="dfl_train")
+                                   help=tip("trend_features"))
+        train = st.slider("First training (months)", 24, 72, 36, step=6, key="dfl_train", help=tip("first_training"))
     with c3:
-        gamma = st.slider("Risk aversion", 1.0, 20.0, 5.0, step=0.5, key="dfl_gamma")
-        ridge = st.select_slider("Ridge", [0.0, 0.001, 0.01, 0.1, 1.0], 0.01, key="dfl_ridge",
-                                 help="Shrinks the coefficients towards zero")
+        gamma = st.slider("Risk aversion", 1.0, 20.0, 5.0, step=0.5, key="dfl_gamma", help=tip("risk_aversion"))
+        ridge = st.select_slider("Ridge", [0.0, 0.001, 0.01, 0.1, 1.0], 0.01, key="dfl_ridge", help=tip("ridge"))
     return DFLSettings(lookbacks=tuple(sorted(lookbacks or [252], reverse=True)), min_train_months=int(train),
                        risk_aversion=float(gamma), ridge=float(ridge), cost_bp=cost, years=years)
 
 
 def extra(result) -> None:
     st.dataframe(result.tables["coefficients"], hide_index=True, column_config={
-        "coefficient": "Coefficient",
-        "decision_focused": st.column_config.NumberColumn("Decision-focused", format="%.4f"),
-        "least_squares": st.column_config.NumberColumn("Least squares", format="%.4f"),
+        "coefficient": st.column_config.Column("Coefficient", help=tip("coefficient")),
+        "decision_focused": st.column_config.NumberColumn("Decision-focused", format="%.4f",
+                                                          help=tip("decision_focused_series")),
+        "least_squares": st.column_config.NumberColumn("Least squares", format="%.4f", help=tip("least_squares")),
     }, alt="The forecast coefficients at the last refit")
 
 

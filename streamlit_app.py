@@ -23,7 +23,9 @@ os.environ.setdefault("EFRONTIER_APP_MODE", "public")
 
 def _source_signature() -> str:
     digest = hashlib.sha1()
-    for path in sorted((SRC / "efrontier").rglob("*.py")):
+    for path in sorted((SRC / "efrontier").rglob("*")):
+        if path.suffix not in (".py", ".js", ".md"):  # the glossary's texts and script are read once, like code
+            continue
         stat = path.stat()
         digest.update(f"{path}:{stat.st_mtime_ns}:{stat.st_size}".encode())
     return digest.hexdigest()

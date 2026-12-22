@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.methods.shrinkage import ShrinkageSettings
 from efrontier.webapp import methods_ui as ui
 
@@ -18,7 +19,8 @@ def settings_form() -> ShrinkageSettings:
         cost = ui.cost_input(KEY)
     with c2:
         lookback = st.select_slider("Estimation window (days)", [63, 126, 252, 504], 252, key="shr_lookback",
-                                    help="Shorter windows are noisier, which is where shrinkage matters")
+                                    help=tip("estimation_window", "Shorter windows are noisier, which is where "
+                                                                  "shrinkage matters"))
     return ShrinkageSettings(lookback_days=int(lookback), cost_bp=cost, years=years)
 
 

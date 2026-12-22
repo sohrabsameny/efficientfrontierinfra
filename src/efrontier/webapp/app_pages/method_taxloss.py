@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.methods.taxloss import TaxSettings
 from efrontier.webapp import methods_ui as ui
 
@@ -14,16 +15,18 @@ def settings_form() -> TaxSettings:
     c1, c2, c3 = st.columns(3, gap="large")
     with c1:
         years = ui.years_slider(KEY, 10, 2, 25)
-        initial = st.number_input("Initial investment", 1_000.0, 1e9, 100_000.0, step=10_000.0, key="tax_initial")
-        monthly = st.number_input("Monthly contribution", 0.0, 1e8, 1_000.0, step=500.0, key="tax_monthly")
+        initial = st.number_input("Initial investment", 1_000.0, 1e9, 100_000.0, step=10_000.0, key="tax_initial",
+                                  help=tip("initial_investment"))
+        monthly = st.number_input("Monthly contribution", 0.0, 1e8, 1_000.0, step=500.0, key="tax_monthly",
+                                  help=tip("monthly_contribution"))
     with c2:
-        short = st.slider("Short-term tax rate (%)", 0, 60, 35, key="tax_short")
-        long_ = st.slider("Long-term tax rate (%)", 0, 60, 15, key="tax_long")
-        days = st.number_input("Long-term after (days)", 0, 3650, 365, step=30, key="tax_days")
+        short = st.slider("Short-term tax rate (%)", 0, 60, 35, key="tax_short", help=tip("short_tax"))
+        long_ = st.slider("Long-term tax rate (%)", 0, 60, 15, key="tax_long", help=tip("long_tax"))
+        days = st.number_input("Long-term after (days)", 0, 3650, 365, step=30, key="tax_days", help=tip("long_after"))
     with c3:
-        wash = st.toggle("Wash-sale rule", True, key="tax_wash",
-                         help="Proceeds wait a month in cash before buying the asset back")
-        threshold = st.slider("Harvest losses larger than (%)", 0, 30, 0, key="tax_threshold")
+        wash = st.toggle("Wash-sale rule", True, key="tax_wash", help=tip("wash_sale"))
+        threshold = st.slider("Harvest losses larger than (%)", 0, 30, 0, key="tax_threshold",
+                              help=tip("harvest_threshold"))
         cost = ui.cost_input(KEY)
     return TaxSettings(initial=float(initial), monthly=float(monthly), short_rate=short / 100, long_rate=long_ / 100,
                        long_after_days=int(days), wash_sale=bool(wash), threshold=threshold / 100, cost_bp=cost,
@@ -37,11 +40,13 @@ def extra(result) -> None:
         st.plotly_chart(ui.bar_figure(years, "year", ["tax_credit"], "Tax credits banked each year"), key="tax_years",
                         config={"displaylogo": False})
         st.dataframe(years, hide_index=True, column_config={
-            "year": st.column_config.NumberColumn("Year", format="%d"),
-            "losses_harvested": st.column_config.NumberColumn("Losses harvested", format="localized"),
-            "tax_credit": st.column_config.NumberColumn("Tax credit", format="localized"),
-            "harvests": "Harvests",
-            "credit_share_of_value": st.column_config.NumberColumn("Credit / portfolio", format="percent"),
+            "year": st.column_config.NumberColumn("Year", format="%d", help=tip("plan_year")),
+            "losses_harvested": st.column_config.NumberColumn("Losses harvested", format="localized",
+                                                              help=tip("losses_harvested")),
+            "tax_credit": st.column_config.NumberColumn("Tax credit", format="localized", help=tip("tax_credits")),
+            "harvests": st.column_config.Column("Harvests", help=tip("harvests")),
+            "credit_share_of_value": st.column_config.NumberColumn("Credit / portfolio", format="percent",
+                                                                   help=tip("credit_share")),
         }, alt="Losses harvested and tax credits by year")
     else:
         st.info("No lot stood below its cost on a month end, so there was nothing to harvest.", icon=":material/info:")

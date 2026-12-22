@@ -57,6 +57,27 @@ def test_cache_expires(tmp_path):
     assert len(src.calls) == 2
 
 
+def test_a_new_download_replaces_its_whole_period(tmp_path):
+    """A wrong price on a day without trading must not survive in the cache once the source has withdrawn it, while
+    days that only the cache still has, from a source with a short history, are kept."""
+
+    class Correcting(DataSource):
+        name = "correcting"
+
+        def __init__(self):
+            days = pd.to_datetime(["2024-12-23", "2024-12-24", "2024-12-25", "2024-12-26"])
+            self.prices = pd.Series([10.0, 11.0, 99.0, 12.0], days)
+
+        def fetch(self, symbol, start=None, end=None):
+            return PriceSeries(self.prices, "USD").window(start, end)
+
+    src, cache = Correcting(), PriceCache(tmp_path, ttl_hours=0)  # expired at once: every call downloads again
+    assert cache.get(src, "X").prices["2024-12-25"] == 99.0
+    src.prices = pd.Series([11.5, 12.5], pd.to_datetime(["2024-12-24", "2024-12-26"]))  # the 23rd is out of reach now
+    assert cache.get(src, "X").prices.to_dict() == {
+        pd.Timestamp("2024-12-23"): 10.0, pd.Timestamp("2024-12-24"): 11.5, pd.Timestamp("2024-12-26"): 12.5}
+
+
 def test_cache_keeps_dotted_symbols_apart(tmp_path):
     """SAP.DE and SAP.F share the text before the dot; each must keep its own cache file."""
 

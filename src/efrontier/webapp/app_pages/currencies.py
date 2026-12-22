@@ -10,10 +10,11 @@ from efrontier import __version__
 from efrontier.data import BASE_CURRENCIES, FxRates
 from efrontier.data.fx import latest_cash_rate
 from efrontier.errors import EfrontierError
+from efrontier.glossary import tip
 from efrontier.webapp.methods_ui import _layout, colours, log_ticks
 from efrontier.webapp.state import currency_picker, workspace
 
-st.title("Exchange rates")
+st.title("Exchange rates", help=tip("exchange_rate"))
 st.caption("What the other currencies were worth in the base currency, day by day. Runs convert every asset's prices "
            "with these rates.")
 c1, c2 = st.columns([1, 2], gap="large", vertical_alignment="bottom")
@@ -21,7 +22,7 @@ with c1:
     base = currency_picker()
 with c2:
     years = st.slider("History (years)", 1, 40, 25, key="fx_years", persist_state="session",
-                      help="The euro starts in January 1999; the others go back to 1986")
+                      help=tip("history_years", "The euro starts in January 1999; the others go back to 1986"))
 
 
 def _show() -> None:
@@ -37,7 +38,8 @@ def _show() -> None:
         for c in table.columns:
             s = table[c].dropna()
             st.metric(f"1 {c} in {base}", f"{s.iloc[-1]:,.4g}" if s.iloc[-1] >= 1000 else f"{s.iloc[-1]:.4f}",
-                      f"{s.iloc[-1] / s.iloc[0] - 1:+.1%} since {s.index[0]:%b %Y}", border=True, delta_color="off")
+                      f"{s.iloc[-1] / s.iloc[0] - 1:+.1%} since {s.index[0]:%b %Y}", border=True, delta_color="off",
+                      help=tip("unit_in_base", f"Close of {s.index[-1]:%d %b %Y}"))
     indexed = table / table.bfill().iloc[0] * 100.0
     weekly, raw = indexed.resample("W-FRI").last(), table.resample("W-FRI").last()
     fig = go.Figure()
@@ -51,16 +53,16 @@ def _show() -> None:
     st.plotly_chart(fig, key="fx_chart", config={"displaylogo": False})
     st.caption("Above 100 the currency has gained against " + base + ". Weekly closes; the downloads are daily.")
 
-    st.subheader("Every conversion today")
+    st.subheader("Every conversion today", help=tip("conversion_table"))
     last = {b: rates.table(b, 1).ffill().iloc[-1] for b in order}
     grid = pd.DataFrame({b: {c: (1.0 if b == c else float(last[b][c])) for c in order} for b in order})
     grid.insert(0, "of", [f"1 {c}" for c in order])
     grid["cash"] = [latest_cash_rate(c) for c in order]
     st.dataframe(grid, hide_index=True, column_config={
-        "of": st.column_config.TextColumn("", pinned=True),
-        **{c: st.column_config.NumberColumn(f"in {c}", format="%.5g") for c in order},
-        "cash": st.column_config.NumberColumn("Short-term rate", format="%.2f%%", help="A year; what cash earns in "
-                                              "that currency in Through time and on the Methods pages"),
+        "of": st.column_config.TextColumn("One unit", pinned=True, width=90, help=tip("conversion_table")),
+        **{c: st.column_config.NumberColumn(f"in {c}", format="%.5g", help=tip(c.lower())) for c in order},
+        "cash": st.column_config.NumberColumn("Short-term rate", format="%.2f%%", help=tip(
+            "short_term_rate", "A year; what cash earns in that currency in Through time and on the Methods pages")),
     }, alt="Exchange rates between the five currencies and their short-term rates")
     tag = f"efrontier_fx_{table.index[-1].date().isoformat()}"
     with st.container(horizontal=True):

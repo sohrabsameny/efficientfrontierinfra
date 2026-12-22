@@ -7,6 +7,7 @@ import math
 import plotly.graph_objects as go
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.methods.causal import CausalSettings
 from efrontier.webapp import methods_ui as ui
 
@@ -20,9 +21,9 @@ def settings_form() -> CausalSettings:
         years = ui.years_slider(KEY, 12, 6, 25)
         cost = ui.cost_input(KEY)
     with c2:
-        weeks = st.select_slider("Learn from the last (weeks)", [104, 156, 208, 260], 208, key="cau_weeks")
-        min_t = st.slider("Keep links with |t| above", 1.0, 5.0, 2.0, step=0.5, key="cau_t",
-                          help="Higher keeps only the strongest links")
+        weeks = st.select_slider("Learn from the last (weeks)", [104, 156, 208, 260], 208, key="cau_weeks",
+                                 help=tip("learn_weeks"))
+        min_t = st.slider("Keep links with |t| above", 1.0, 5.0, 2.0, step=0.5, key="cau_t", help=tip("min_t"))
     return CausalSettings(lookback_weeks=int(weeks), min_t=float(min_t), cost_bp=cost, years=years)
 
 
@@ -63,9 +64,13 @@ def extra(result) -> None:
     if len(links):
         st.plotly_chart(link_figure(links, result.extras["order"]), key="cau_graph", config=CHART)
         st.dataframe(links, hide_index=True, column_config={
-            "cause": "From", "effect": "To", "when": "When",
-            "strength": st.column_config.NumberColumn("Effect of a 1% move (%)", format="%.2f"),
-            "t": st.column_config.NumberColumn("t-statistic", format="%.1f")}, alt="Links between the assets")
+            "cause": st.column_config.Column("From", help=tip("link_from")),
+            "effect": st.column_config.Column("To", help=tip("link_to")),
+            "when": st.column_config.Column("When", help=tip("link_when")),
+            "strength": st.column_config.NumberColumn("Effect of a 1% move (%)", format="%.2f",
+                                                      help=tip("link_strength")),
+            "t": st.column_config.NumberColumn("t-statistic", format="%.1f",
+                                               help=tip("t_statistic"))}, alt="Links between the assets")
     else:
         st.info("No link is strong enough at this threshold: the graph treats the assets as unrelated.",
                 icon=":material/info:")

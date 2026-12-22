@@ -5,6 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.methods.entropy import EntropySettings
 from efrontier.webapp import methods_ui as ui
 
@@ -19,20 +20,22 @@ def settings_form() -> EntropySettings:
         cost = ui.cost_input(KEY)
     with c2:
         confidence = st.slider("Confidence in the views (%)", 0, 100, 50, step=5, key="ent_conf",
-                               help="0 ignores the views, 100 follows them fully")
+                               help=tip("view_confidence"))
         aversion = st.slider("Weight of tail loss", 0.0, 2.0, 0.2, step=0.05, key="ent_aversion",
-                             help="The objective is mean minus this times CVaR")
+                             help=tip("tail_weight"))
     with c3:
-        level = st.slider("CVaR level (%)", 80, 99, 95, key="ent_level", help="95 averages the worst 5% of months")
-        lookback = st.select_slider("Scenarios from the last (days)", [504, 756, 1008, 1260], 756, key="ent_lookback")
+        level = st.slider("CVaR level (%)", 80, 99, 95, key="ent_level", help=tip("cvar_level", "95 averages the "
+                                                                                                "worst 5% of months"))
+        lookback = st.select_slider("Scenarios from the last (days)", [504, 756, 1008, 1260], 756, key="ent_lookback",
+                                    help=tip("scenarios"))
     st.markdown("**Your views for today** (optional): expected return a year in %. They change the last weights column, not "
-                "the backtest, which uses momentum views known at the time.")
+                "the backtest, which uses momentum views known at the time.", help=tip("views_today"))
     assets = st.session_state.get("assets", [])
     table = st.data_editor(pd.DataFrame({"asset": assets, "view": [None] * len(assets)}).astype({"view": "float64"}),
                            hide_index=True, key=f"ent_views_{'|'.join(assets)}", alt="Your expected returns", column_config={
-                               "asset": st.column_config.TextColumn("Asset", disabled=True),
+                               "asset": st.column_config.TextColumn("Asset", disabled=True, help=tip("asset")),
                                "view": st.column_config.NumberColumn("Expected return % a year", min_value=-90.0,
-                                                                     max_value=1000.0)})
+                                                                     max_value=1000.0, help=tip("expected_return"))})
     views = {r["asset"]: float(r["view"]) / 100 for r in table.to_dict("records") if pd.notna(r["view"])}
     return EntropySettings(lookback_days=int(lookback), view_confidence=confidence / 100, cvar_level=level / 100,
                            cvar_aversion=float(aversion), views=views or None, cost_bp=cost, years=years)

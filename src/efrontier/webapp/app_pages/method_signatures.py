@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.methods.signatures import SignatureSettings
 from efrontier.webapp import methods_ui as ui
 
@@ -16,12 +17,12 @@ def settings_form() -> SignatureSettings:
         years = ui.years_slider(KEY, 12, 5, 25)
         cost = ui.cost_input(KEY)
     with c2:
-        lookback = st.select_slider("Path window (days)", [21, 42, 63, 126], 63, key="sig_lookback")
-        train = st.slider("First training (months)", 24, 72, 36, step=6, key="sig_train")
+        lookback = st.select_slider("Path window (days)", [21, 42, 63, 126], 63, key="sig_lookback",
+                                    help=tip("path_window"))
+        train = st.slider("First training (months)", 24, 72, 36, step=6, key="sig_train", help=tip("first_training"))
     with c3:
-        gamma = st.slider("Risk aversion", 1.0, 20.0, 5.0, step=0.5, key="sig_gamma")
-        ridge = st.select_slider("Ridge", [0.1, 0.3, 1.0, 3.0, 10.0], 1.0, key="sig_ridge",
-                                 help="Shrinks the coefficients; signature features need it")
+        gamma = st.slider("Risk aversion", 1.0, 20.0, 5.0, step=0.5, key="sig_gamma", help=tip("risk_aversion"))
+        ridge = st.select_slider("Ridge", [0.1, 0.3, 1.0, 3.0, 10.0], 1.0, key="sig_ridge", help=tip("ridge"))
     return SignatureSettings(lookback=int(lookback), min_train_months=int(train), risk_aversion=float(gamma),
                              ridge=float(ridge), cost_bp=cost, years=years)
 

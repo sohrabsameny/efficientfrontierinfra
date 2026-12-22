@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import zlib
 
 import numpy as np
@@ -113,3 +115,63 @@ def inputs3():
         [0.05, 0.18, 0.15],
         [[1.0, 0.1, 0.2], [0.1, 1.0, 0.05], [0.2, 0.05, 1.0]],
     )
+
+
+# --------------------------------------------------------------------------- phrases of the web app
+
+#: Elements with Streamlit's own tooltip. The others (buttons, tabs, expanders) are explained by the hover cards.
+WITH_HELP = {"slider", "select_slider", "number_input", "text_input", "text_area", "selectbox", "multiselect", "radio",
+             "checkbox", "toggle", "date_input", "file_uploader", "button_group", "metric", "title", "subheader"}
+
+
+def _chart_phrases(spec: str):
+    fig = json.loads(spec)
+    layout = fig.get("layout", {})
+    for trace in fig.get("data", []):
+        if trace.get("showlegend") is not False and len(fig["data"]) > 1:
+            yield trace.get("name")
+    yield (layout.get("title") or {}).get("text")
+    for name, part in layout.items():
+        if name.startswith(("xaxis", "yaxis")) and part.get("visible", True):
+            yield (part.get("title") or {}).get("text")
+
+
+def unexplained(at, own: tuple[str, ...] = ()) -> list[str]:
+    """What a rendered page shows without an explanation: phrases that the glossary does not know, and settings,
+    figures and table columns whose tooltip has less than two paragraphs. ``own`` are names the test made up."""
+    from efrontier.glossary import find, index
+
+    pages = {"", *index()["pages"], *(page for _, _, page in index()["patterns"])}
+    out = []
+
+    def check(kind: str, phrase) -> None:
+        text = re.sub(r"<[^>]+>|\*\*|:material/\w+:", " ", str(phrase or "")).strip()
+        if re.search(r"[^\W\d_]", text) and text not in own and not any(find(text, p) for p in pages):
+            out.append(f"{kind}: {text}")
+
+    for node in at.main:
+        proto, kind = getattr(node, "proto", None), getattr(node, "type", "")
+        if proto is None:
+            continue
+        fields = {f.name for f in proto.DESCRIPTOR.fields} if hasattr(proto, "DESCRIPTOR") else set()
+        label = proto.body if kind in ("title", "subheader") else proto.label if "label" in fields else ""
+        check(kind, label)
+        if kind in ("radio", "selectbox", "button_group"):
+            for o in proto.options:
+                check(f"option of {label}", getattr(o, "content", o))
+        if kind in WITH_HELP and proto.help.count("\n\n") < 3:
+            out.append(f"no tooltip on {kind}: {label}")
+        if kind == "dataframe":
+            columns = json.loads(proto.columns or "{}")
+            shown = [str(c) for c in node.value.columns]
+            for name in shown:
+                cfg = columns.get(name, {})
+                if cfg.get("hidden"):
+                    continue
+                check("column", cfg.get("label") or name)
+                if (cfg.get("help") or "").count("\n\n") < 3:
+                    out.append(f"no tooltip on column: {cfg.get('label') or name}")
+        if kind == "plotly_chart":
+            for phrase in _chart_phrases(proto.spec):
+                check("chart", phrase)
+    return sorted(set(out))

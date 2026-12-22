@@ -5,6 +5,7 @@ from __future__ import annotations
 import plotly.graph_objects as go
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.methods.conformal import ConformalSettings
 from efrontier.webapp import methods_ui as ui
 
@@ -18,12 +19,14 @@ def settings_form() -> ConformalSettings:
         years = ui.years_slider(KEY, 12, 5, 25)
         cost = ui.cost_input(KEY)
     with c2:
-        coverage = st.slider("Target coverage (%)", 50, 95, 80, step=5, key="con_cov",
-                             help="How often next month should fall inside the set: higher protects more")
-        calibration = st.slider("Calibration window (months)", 24, 120, 60, step=12, key="con_cal")
+        coverage = st.slider("Target coverage (%)", 50, 95, 80, step=5, key="con_cov", help=tip("target_coverage"))
+        calibration = st.slider("Calibration window (months)", 24, 120, 60, step=12, key="con_cal",
+                                help=tip("calibration_window"))
     with c3:
-        lookback = st.select_slider("Estimation window (days)", [126, 252, 504], 252, key="con_lookback")
-        gamma = st.slider("Risk aversion of the unprotected mix", 1.0, 20.0, 5.0, step=0.5, key="con_gamma")
+        lookback = st.select_slider("Estimation window (days)", [126, 252, 504], 252, key="con_lookback",
+                                    help=tip("estimation_window"))
+        gamma = st.slider("Risk aversion of the unprotected mix", 1.0, 20.0, 5.0, step=0.5, key="con_gamma",
+                          help=tip("unprotected_aversion"))
     return ConformalSettings(coverage=coverage / 100, calibration_months=int(calibration), lookback_days=int(lookback),
                              risk_aversion=float(gamma), cost_bp=cost, years=years)
 
@@ -42,9 +45,11 @@ def extra(result) -> None:
         st.plotly_chart(ui._layout(fig, "Distance of each month from its forecast, against the two limits"), key="con_radii",
                         config=CHART)
     st.dataframe(result.tables["coverage"], hide_index=True, column_config={
-        "set": "Set", "target": st.column_config.NumberColumn("Target", format="percent"),
-        "covered": st.column_config.NumberColumn("Months inside", format="percent"),
-        "average_radius": st.column_config.NumberColumn("Average limit", format="%.2f"), "months": "Months"},
+        "set": st.column_config.Column("Set", help=tip("set_column")),
+        "target": st.column_config.NumberColumn("Target", format="percent", help=tip("target_coverage")),
+        "covered": st.column_config.NumberColumn("Months inside", format="percent", help=tip("months_inside")),
+        "average_radius": st.column_config.NumberColumn("Average limit", format="%.2f", help=tip("average_limit")),
+        "months": st.column_config.Column("Months", help=tip("months_tested"))},
         alt="Coverage of each set")
     ui.weights_view(result)
 

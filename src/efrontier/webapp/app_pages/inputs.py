@@ -9,12 +9,14 @@ import pandas as pd
 import streamlit as st
 
 from efrontier.errors import EfrontierError
+from efrontier.glossary import tip
 from efrontier.optimize.portfolios import LABELS as REFERENCE_LABELS
 from efrontier.optimize.portfolios import REFERENCE
 from efrontier.webapp import components
+from efrontier.webapp.learn import explain_asset
 from efrontier.webapp.state import compute
 
-st.title("Frontier from direct inputs")
+st.title("Frontier from direct inputs", help=tip("direct_inputs"))
 st.caption("No price history: type annualised expected returns and volatilities, and the correlations between "
            "the assets. Useful for capital-market assumptions, private assets or a quick what-if.")
 
@@ -29,13 +31,16 @@ if "_moments_corr" not in st.session_state:
     st.session_state["_moments_corr"] = {}
 ver = st.session_state.setdefault("_moments_v", 0)  # new editors after each run, so edits are not applied twice
 
-st.markdown("**Assets**: expected return and volatility in percent a year. Add or delete rows as needed.")
+st.markdown("**Assets**: expected return and volatility in percent a year. Add or delete rows as needed.",
+            help=tip("direct_inputs"))
 table = st.data_editor(
     st.session_state["_moments"], num_rows="dynamic", hide_index=True, key=f"moments_editor_{ver}",
     column_config={
-        "asset": st.column_config.TextColumn("Asset", required=True, max_chars=40),
-        "expected_return_pct": st.column_config.NumberColumn("Expected return %", format="%.2f", required=True),
-        "volatility_pct": st.column_config.NumberColumn("Volatility %", format="%.2f", min_value=0.0, required=True),
+        "asset": st.column_config.TextColumn("Asset", required=True, max_chars=40, help=tip("asset")),
+        "expected_return_pct": st.column_config.NumberColumn("Expected return %", format="%.2f", required=True,
+                                                             help=tip("expected_return")),
+        "volatility_pct": st.column_config.NumberColumn("Volatility %", format="%.2f", min_value=0.0, required=True,
+                                                        help=tip("volatility")),
     }, alt="Expected returns and volatilities",
 )
 rows = [r for r in table.to_dict("records")
@@ -65,12 +70,13 @@ corr = None
 if dupes:
     st.error(f"Each asset needs a unique name: {', '.join(dupes)}", icon=":material/error:")
 elif len(assets) >= 2:
-    st.markdown("**Correlations** between -1 and 1. Edit either half of the matrix; the other half follows.")
+    st.markdown("**Correlations** between -1 and 1. Edit either half of the matrix; the other half follows.",
+                help=tip("correlation"))
     base = _corr_frame(assets)
     edited = st.data_editor(
         base, key=f"corr_{ver}_{'|'.join(assets)}",
-        column_config={a: st.column_config.NumberColumn(a, min_value=-1.0, max_value=1.0, step=0.05, format="%.2f")
-                       for a in assets}, alt="Correlation matrix",
+        column_config={a: st.column_config.NumberColumn(a, min_value=-1.0, max_value=1.0, step=0.05, format="%.2f",
+                                                        help=explain_asset(a)) for a in assets}, alt="Correlation matrix",
     )
     m = edited.to_numpy(dtype=float, copy=True)  # writable: pandas 3 returns read-only views
     b = base.to_numpy(dtype=float)
@@ -87,16 +93,20 @@ elif len(assets) >= 2:
 c1, c2, c3 = st.columns(3, gap="large")
 with c1:
     rf_pct = st.number_input("Risk-free rate (% a year)", value=3.0, step=0.25, format="%.2f", key="in_rf",
-                             persist_state="session")
-    points = st.slider("Frontier points", 20, 300, 100, step=10, key="in_points", persist_state="session")
+                             persist_state="session", help=tip("risk_free_rate"))
+    points = st.slider("Frontier points", 20, 300, 100, step=10, key="in_points", persist_state="session",
+                       help=tip("frontier_points"))
 with c2:
-    long_only = st.toggle("Long-only (no short selling)", True, key="in_long", persist_state="session")
-    max_w = st.slider("Maximum weight per asset (%)", 5, 100, 100, step=5, key="in_maxw", persist_state="session")
+    long_only = st.toggle("Long-only (no short selling)", True, key="in_long", persist_state="session",
+                          help=tip("long_only"))
+    max_w = st.slider("Maximum weight per asset (%)", 5, 100, 100, step=5, key="in_maxw", persist_state="session",
+                      help=tip("max_weight"))
 with c3:
     compare = st.checkbox("Also draw the frontier with short selling allowed", key="in_compare",
-                          persist_state="session")
+                          persist_state="session", help=tip("unconstrained"))
     references = st.multiselect("Reference portfolios", list(REFERENCE), default=list(REFERENCE),
-                                format_func=REFERENCE_LABELS.get, key="in_refs", persist_state="session")
+                                format_func=REFERENCE_LABELS.get, key="in_refs", persist_state="session",
+                                help=tip("reference_portfolios"))
 
 go = st.button("Compute frontier", type="primary", icon=":material/play_arrow:", disabled=corr is None,
                key="in_go")

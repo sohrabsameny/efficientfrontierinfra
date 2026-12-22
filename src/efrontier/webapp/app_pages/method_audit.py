@@ -5,6 +5,7 @@ from __future__ import annotations
 import plotly.graph_objects as go
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.methods.audit import AuditSettings
 from efrontier.webapp import methods_ui as ui
 
@@ -19,8 +20,8 @@ def settings_form() -> AuditSettings:
         years = ui.years_slider(KEY, 20, 6, 25)
     with c2:
         blocks = st.select_slider("Blocks of history", [6, 8, 10, 12, 14], 10, key="aud_blocks",
-                                  help="The history is cut into this many blocks and split in halves in every possible way")
-        train = st.slider("Years before the first pick", 1, 8, 3, key="aud_train")
+                                  help=tip("audit_blocks"))
+        train = st.slider("Years before the first pick", 1, 8, 3, key="aud_train", help=tip("first_pick"))
     return AuditSettings(blocks=int(blocks), min_train_years=float(train), cost_bp=cost, years=years)
 
 
@@ -35,14 +36,16 @@ def extra(result) -> None:
         st.plotly_chart(ui._layout(fig, "Where the best strategy of one half ended up in the other", height=320),
                         key="aud_ranks", config=CHART)
     st.dataframe(result.tables["strategies"], hide_index=True, column_config={
-        "strategy": st.column_config.TextColumn("Strategy", pinned=True, width="large"),
-        "sharpe": st.column_config.NumberColumn("Sharpe", format="%.2f"),
-        "growth": st.column_config.NumberColumn("Growth a year", format="percent"),
-        "dsr_one_try": st.column_config.NumberColumn("DSR as if tried once", format="percent"),
-        "dsr": st.column_config.NumberColumn("DSR for every try", format="percent"),
-        "passes": st.column_config.CheckboxColumn("Passes")}, alt="Every strategy and its deflated Sharpe ratio")
+        "strategy": st.column_config.TextColumn("Strategy", pinned=True, width="large", help=tip("strategy")),
+        "sharpe": st.column_config.NumberColumn("Sharpe", format="%.2f", help=tip("sharpe_ratio")),
+        "growth": st.column_config.NumberColumn("Growth a year", format="percent", help=tip("growth_a_year")),
+        "dsr_one_try": st.column_config.NumberColumn("DSR as if tried once", format="percent", help=tip("dsr_one_try")),
+        "dsr": st.column_config.NumberColumn("DSR for every try", format="percent", help=tip("dsr_every_try")),
+        "passes": st.column_config.CheckboxColumn("Passes",
+                                                  help=tip("passes"))}, alt="Every strategy and its deflated Sharpe ratio")
     with st.expander("What following the best so far would have held"):
-        st.dataframe(result.tables["choices"], hide_index=True, column_config={"from": "From", "followed": "Strategy"},
+        st.dataframe(result.tables["choices"], hide_index=True, column_config={"from": st.column_config.Column("From", help=tip("from_date")),
+        "followed": st.column_config.Column("Strategy", help=tip("strategy"))},
                      alt="Yearly choices")
 
 

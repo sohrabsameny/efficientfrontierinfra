@@ -17,6 +17,7 @@ from efrontier import catalogue as cat
 from efrontier.assets import AssetSpec
 from efrontier.dsr import probability
 from efrontier.errors import EfrontierError
+from efrontier.glossary import tip
 from efrontier.model import Portfolio
 from efrontier.optimize import portfolios as ports
 from efrontier.pipeline import RunResult, build_custom
@@ -42,6 +43,7 @@ from efrontier.plotting import (
 )
 from efrontier.report import build_report, csv_tables, html_page, png_bytes
 
+from .learn import explain_asset
 from .state import num, pct
 
 TABS = ["Frontier", "Deflated Sharpe", "Wasserstein DRO", "Allocation", "Risk", "Correlation", "History", "Portfolios",
@@ -149,28 +151,30 @@ def _summary(result: RunResult, data: ChartData) -> None:
     st.caption(data.subtitle)
     with st.container(horizontal=True):
         st.metric("GMV volatility", pct(f.gmv.volatility), border=True,
-                  help=f"Minimum-variance portfolio: expected return {pct(f.gmv.expected_return)}")
+                  help=tip("gmv_volatility", f"Minimum-variance portfolio: expected return {pct(f.gmv.expected_return)}"))
         if f.tangency is not None and f.tangency.sharpe is not None:
             st.metric("Max Sharpe ratio", num(f.tangency.sharpe), border=True,
-                      help=f"Expected return {pct(f.tangency.expected_return)}, volatility {pct(f.tangency.volatility)}")
+                      help=tip("max_sharpe_ratio", f"Expected return {pct(f.tangency.expected_return)}, "
+                                                   f"volatility {pct(f.tangency.volatility)}"))
         if result.dsr is not None:
             st.metric("Max DSR", probability(result.dsr.stats.dsr), border=True,
-                      help=f"{result.dsr.verdict()}. {result.dsr.benchmark.describe()}. Details on the Deflated Sharpe tab.")
+                      help=tip("max_dsr", f"{result.dsr.verdict()}. {result.dsr.benchmark.describe()}. Details on the "
+                                          "Deflated Sharpe tab."))
         if result.dro is not None:
             e = result.dro.stats
             st.metric("DRO worst-case return", pct(e["worst_case_return"]), border=True,
-                      help=f"The Wasserstein DRO portfolio's expected return in the worst case over the ball "
-                           f"(estimate {pct(result.dro.portfolio.expected_return)}); {result.dro.describe()}. "
-                           "Details on the Wasserstein DRO tab.")
+                      help=tip("worst_case_return",
+                               f"Of the Wasserstein DRO portfolio, estimate {pct(result.dro.portfolio.expected_return)}; "
+                               f"{result.dro.describe()}. Details on the Wasserstein DRO tab."))
         if f.max_return is not None:
             st.metric("Highest return", pct(f.max_return.expected_return), border=True,
-                      help=f"Volatility {pct(f.max_return.volatility)}")
+                      help=tip("highest_return", f"Volatility {pct(f.max_return.volatility)}"))
         if result.estimation is not None:
             d = result.estimation.diagnostics
             st.metric("Returns used", f"{d['observations']} {d['frequency']}", border=True,
-                      help=f"{d['window']['start']} to {d['window']['end']}")
+                      help=tip("returns_used", f"{d['window']['start']} to {d['window']['end']}"))
         else:
-            st.metric("Assets", str(result.inputs.n), border=True, help="Direct inputs: no price history")
+            st.metric("Assets", str(result.inputs.n), border=True, help=tip("asset", "Direct inputs: no price history"))
 
 
 # --------------------------------------------------------------------------- frontier and selection
@@ -220,24 +224,23 @@ def portfolio_card(result: RunResult, portfolio: Portfolio, label: str, dark: bo
     with st.container(border=True):
         st.markdown(f"**{label}**")
         with st.container(horizontal=True):
-            st.metric("Expected return", pct(a.expected_return))
-            st.metric("Volatility", pct(a.volatility))
-            st.metric("Sharpe ratio", num(a.sharpe))
-            st.metric("VaR 95%, 1 year", pct(a.var_95), help="Normal model, as a loss; negative means a gain")
-            st.metric("Diversification ratio", num(a.diversification_ratio))
-            st.metric("Effective N", num(a.effective_n), help="1 / sum of squared weights")
+            st.metric("Expected return", pct(a.expected_return), help=tip("expected_return"))
+            st.metric("Volatility", pct(a.volatility), help=tip("volatility"))
+            st.metric("Sharpe ratio", num(a.sharpe), help=tip("sharpe_ratio"))
+            st.metric("VaR 95%, 1 year", pct(a.var_95), help=tip("var", "Normal model, as a loss; negative means a "
+                                                                        "gain"))
+            st.metric("Diversification ratio", num(a.diversification_ratio), help=tip("diversification_ratio"))
+            st.metric("Effective N", num(a.effective_n), help=tip("effective_n", "1 / sum of squared weights"))
             if a.history:
-                st.metric("Max drawdown (in-sample)", pct(a.history.get("max_drawdown")))
+                st.metric("Max drawdown (in-sample)", pct(a.history.get("max_drawdown")), help=tip("max_drawdown"))
             if a.dsr:
                 st.metric("DSR (in-sample)", probability(a.dsr.get("dsr")),
-                          help="Deflated Sharpe ratio: probability that the true Sharpe ratio beats SR₀, the best "
-                               "that the search would show without skill. PSR(0), before deflation: "
-                               f"{probability(a.dsr.get('psr_0'))}")
+                          help=tip("dsr", f"PSR(0), before deflation: {probability(a.dsr.get('psr_0'))}"))
             if a.dro and result.dro is not None and result.dro.radius > 0:
                 st.metric("Worst-case return", pct(a.dro.get("worst_case_return")),
-                          help="Expected return a year in the worst case over the run's Wasserstein ball (radius "
-                               f"{multiple_text(result.dro.radius_multiple)} median asset volatilities a period); worst-case "
-                               f"volatility {pct(a.dro.get('worst_case_volatility'))}")
+                          help=tip("worst_case_return",
+                                   f"A year; radius {multiple_text(result.dro.radius_multiple)} median asset volatilities a "
+                                   f"period. Worst-case volatility {pct(a.dro.get('worst_case_volatility'))}"))
         if a.within_constraints is False:
             st.warning("This portfolio breaks the limits of this run.", icon=":material/rule:")
         st.plotly_chart(composition_plotly(portfolio, result.inputs, dark=dark), theme=None, config=PLOTLY_CONFIG,
@@ -249,9 +252,10 @@ def portfolio_card(result: RunResult, portfolio: Portfolio, label: str, dark: bo
             "risk_contribution": [a.risk_contributions[k] for k in result.inputs.assets],
         })
         st.dataframe(_pct_cols(rows, ["weight", "risk_contribution"]), hide_index=True, column_config={
-            "asset": "Asset", "name": "Name",
-            "weight": _pct_column("Weight"),
-            "risk_contribution": _pct_column("Risk contribution"),
+            "asset": st.column_config.Column("Asset", help=tip("asset")),
+            "name": st.column_config.Column("Name", help=tip("name")),
+            "weight": _pct_column("Weight", tip("weight")),
+            "risk_contribution": _pct_column("Risk contribution", tip("risk_contribution")),
         }, alt=f"Weights of {label}")
 
 
@@ -270,25 +274,22 @@ def _dsr_tab(result: RunResult, data: ChartData, dark: bool) -> None:
                "López de Prado, 2014). It scores the realised returns of the estimation window, so it is in-sample. "
                "Settings: More settings, Deflated Sharpe ratio.")
     with st.container(horizontal=True):
-        st.metric("Max DSR", probability(s.dsr), border=True,
-                  help="Highest deflated Sharpe ratio among the portfolios searched")
-        st.metric("PSR(0)", probability(s.psr0), border=True,
-                  help="Before deflation: probability that its true Sharpe ratio is above zero")
+        st.metric("Max DSR", probability(s.dsr), border=True, help=tip("max_dsr"))
+        st.metric("PSR(0)", probability(s.psr0), border=True, help=tip("psr0"))
         trials_help = {
-            "simulated": "Implied by the simulated SR₀: the number of independent tries without skill whose best "
-                         "would show the same Sharpe ratio on average",
+            "simulated": "Implied by the simulated SR₀",
             "assets": "The number of assets",
             "effective assets": "Effective number of independent assets, from their return correlations",
         }.get(b.trials_from, f"Your setting; the effective number of assets is {b.effective_assets:.1f}")
         st.metric("Implied N" if b.trials_from == "simulated" else "Trials N", f"{b.trials:.1f}", border=True,
-                  help=trials_help)
-        sr0_help = "Sharpe ratio that the best of N tries without skill would show on average"
+                  help=tip("implied_n" if b.trials_from == "simulated" else "trials_n", trials_help))
+        sr0_help = f"From N = {b.trials:.1f} tries"
         if b.trials_from == "simulated":
-            sr0_help = (f"Average best Sharpe ratio of your search on {b.simulations} resamples of the returns with "
-                        f"every mean removed (standard error {num(b.sr0_se_annual)})")
-        st.metric("SR₀ a year", num(b.sr0_annual), border=True, help=sr0_help)
+            sr0_help = f"From {b.simulations} no-skill resamples of your search, standard error {num(b.sr0_se_annual)}"
+        st.metric("SR₀ a year", num(b.sr0_annual), border=True, help=tip("sr0", sr0_help))
         st.metric("Realised Sharpe a year", num(s.sharpe_annual), border=True,
-                  help=f"Skewness {s.skewness:.2f}, kurtosis {s.kurtosis:.1f} (3 for a normal distribution)")
+                  help=tip("realised_sharpe", f"Skewness {s.skewness:.2f}, kurtosis {s.kurtosis:.1f} (3 for a normal "
+                                              "distribution)"))
     if d.passes:
         st.success(d.verdict() + ".", icon=":material/verified:")
     else:
@@ -303,16 +304,15 @@ def _dsr_tab(result: RunResult, data: ChartData, dark: bool) -> None:
     cols = ["portfolio", "realised_sharpe", "skewness", "kurtosis", "psr_0", "dsr", "years_needed"]
     pc = st.column_config.NumberColumn
     st.dataframe(_pct_cols(frame[[c for c in cols if c in frame.columns]], ["psr_0", "dsr"]), hide_index=True, column_config={
-        "portfolio": st.column_config.TextColumn("Portfolio", pinned=True),
-        "realised_sharpe": pc("Realised Sharpe", format="%.2f", help="A year, in-sample"),
-        "skewness": pc("Skewness", format="%.2f"),
-        "kurtosis": pc("Kurtosis", format="%.1f", help="3 for a normal distribution"),
-        "psr_0": _pct_column("PSR(0)", "Probability that the true Sharpe ratio is above zero"),
-        "dsr": _pct_column("DSR", "Deflated Sharpe ratio"),
+        "portfolio": st.column_config.TextColumn("Portfolio", pinned=True, help=tip("portfolio")),
+        "realised_sharpe": pc("Realised Sharpe", format="%.2f", help=tip("realised_sharpe", "A year, in-sample")),
+        "skewness": pc("Skewness", format="%.2f", help=tip("skewness")),
+        "kurtosis": pc("Kurtosis", format="%.1f", help=tip("kurtosis", "3 for a normal distribution")),
+        "psr_0": _pct_column("PSR(0)", tip("psr0")),
+        "dsr": _pct_column("DSR", tip("dsr")),
         "years_needed": st.column_config.TextColumn(
             f"Years for {b.confidence:.0%}",
-            help="Years of data after which the DSR would reach the confidence level at the same Sharpe ratio, skewness "
-                 "and kurtosis; never when the realised Sharpe ratio is not positive enough for more data to help"),
+            help=tip("years_needed", "Never, when the realised Sharpe ratio is not high enough for more data to help")),
     }, alt="Deflated Sharpe ratio of the key portfolios")
     portfolio_card(result, d.best, d.best.label or "Max DSR", dark)
 
@@ -332,14 +332,16 @@ def _dro_tab(result: RunResult, data: ChartData, dark: bool) -> None:
     with st.container(horizontal=True):
         how = f"{d.cv.folds}-fold cross-validation" if d.cv is not None else "your setting"
         st.metric("Radius", multiple_text(d.radius_multiple), border=True,
-                  help=f"In median asset volatilities a period ({d.radius:.3g} in returns a period), from {how}")
+                  help=tip("radius", f"In median asset volatilities a period ({d.radius:.3g} in returns a period), from {how}"))
         st.metric("Worst-case return", pct(e["worst_case_return"]), border=True,
-                  help=f"A year, of the Wasserstein DRO portfolio; its estimate is {pct(d.portfolio.expected_return)}")
+                  help=tip("worst_case_return", "A year, of the Wasserstein DRO portfolio; its estimate is "
+                                                f"{pct(d.portfolio.expected_return)}"))
         st.metric(f"Worst-case CVaR {level}", pct(e["worst_case_cvar_period"]), border=True,
-                  help=f"Mean loss in the worst {1 - s.cvar_level:.0%} of periods, a period, in the worst case; "
-                       f"{pct(e['cvar_period'])} in the history")
+                  help=tip("worst_case_cvar", f"Mean loss in the worst {1 - s.cvar_level:.0%} of periods, a period, in the "
+                                              f"worst case; {pct(e['cvar_period'])} in the history"))
         st.metric("Expected return", pct(d.portfolio.expected_return), border=True,
-                  help=f"Volatility {pct(d.portfolio.volatility)}, Sharpe ratio {num(d.portfolio.sharpe)}")
+                  help=tip("expected_return", f"Of the Wasserstein DRO portfolio; volatility {pct(d.portfolio.volatility)}, "
+                                              f"Sharpe ratio {num(d.portfolio.sharpe)}"))
     for note in d.notes:
         st.info(note, icon=":material/info:")
     fig = robust_plotly(data, height=480, dark=dark)
@@ -365,16 +367,19 @@ def _dro_tab(result: RunResult, data: ChartData, dark: bool) -> None:
             "worst_case_cvar_period", "worst_case_cost_period"]
     shown = _pct_cols(frame[[c for c in cols if c in frame.columns]], cols[1:])
     st.dataframe(shown, hide_index=True, column_config={
-        "portfolio": st.column_config.TextColumn("Portfolio", pinned=True),
-        "expected_return": _pct_column("Return", "A year, the run's estimate"),
-        "worst_case_return": _pct_column("Worst-case return", "A year, the worst case over the ball"),
-        "volatility": _pct_column("Volatility"),
-        "worst_case_volatility": _pct_column("Worst-case volatility", "A year, over the type-2 ball of the same radius"),
-        "cvar_period": _pct_column(f"CVaR {level}", "A period, from the returns"),
-        "worst_case_cvar_period": _pct_column("Worst-case CVaR", "A period"),
+        "portfolio": st.column_config.TextColumn("Portfolio", pinned=True, help=tip("portfolio")),
+        "expected_return": _pct_column("Return", tip("expected_return", "A year, the run's estimate")),
+        "worst_case_return": _pct_column("Worst-case return", tip("worst_case_return", "A year, the worst case over "
+                                                                                       "the ball")),
+        "volatility": _pct_column("Volatility", tip("volatility")),
+        "worst_case_volatility": _pct_column("Worst-case volatility",
+                                             tip("worst_case_volatility", "A year, over the type-2 ball of the same "
+                                                                          "radius")),
+        "cvar_period": _pct_column(f"CVaR {level}", tip("cvar", "A period, from the returns")),
+        "worst_case_cvar_period": _pct_column("Worst-case CVaR", tip("worst_case_cvar", "A period")),
         "worst_case_cost_period": _pct_column(
-            "Worst-case cost", f"Mean loss + {s.risk_aversion:g} x CVaR, a period, in the worst case: the Wasserstein "
-                               "DRO portfolio has the lowest within your limits"),
+            "Worst-case cost", tip("worst_case_cost", f"Mean loss + {s.risk_aversion:g} x CVaR, a period, in the worst case: "
+                                                      "the Wasserstein DRO portfolio has the lowest within your limits")),
     }, alt="Worst-case figures of the key portfolios")
     portfolio_card(result, d.portfolio, d.portfolio.label or "Wasserstein DRO", dark)
 
@@ -402,32 +407,35 @@ def _portfolios_tab(result: RunResult) -> None:
     shown = _pct_cols(frame[cols], ["expected_return", "volatility", "var_95_1y", "es_95_1y", "realised_cagr",
                                     "max_drawdown", "dsr", "worst_case_return"])
     st.dataframe(shown, hide_index=True, column_config={
-        "portfolio": st.column_config.TextColumn("Portfolio", pinned=True),
-        "expected_return": _pct_column("Return"),
-        "volatility": _pct_column("Volatility"),
-        "sharpe": pc("Sharpe", format="%.2f"),
-        "var_95_1y": _pct_column("VaR 95%", "One year, normal model, as a loss; negative means a gain"),
-        "es_95_1y": _pct_column("ES 95%", "Expected shortfall: average loss beyond the VaR"),
-        "diversification_ratio": pc("Div. ratio", format="%.2f", help="Weighted asset volatility / portfolio volatility"),
-        "effective_n": pc("Effective N", format="%.2f", help="1 / sum of squared weights"),
-        "realised_cagr": _pct_column("Realised CAGR", "In-sample"),
-        "max_drawdown": _pct_column("Max drawdown", "In-sample"),
-        "sortino": pc("Sortino", format="%.2f", help="In-sample"),
-        "calmar": pc("Calmar", format="%.2f", help="In-sample"),
-        "dsr": _pct_column("DSR", "Deflated Sharpe ratio, in-sample (see the Deflated Sharpe tab)"),
-        "worst_case_return": _pct_column("Worst-case return", "A year, over the Wasserstein ball (see the Wasserstein "
-                                                              "DRO tab)"),
-        "within_constraints": st.column_config.CheckboxColumn("Within limits"),
+        "portfolio": st.column_config.TextColumn("Portfolio", pinned=True, help=tip("portfolio")),
+        "expected_return": _pct_column("Return", tip("expected_return")),
+        "volatility": _pct_column("Volatility", tip("volatility")),
+        "sharpe": pc("Sharpe", format="%.2f", help=tip("sharpe_ratio")),
+        "var_95_1y": _pct_column("VaR 95%", tip("var", "One year, normal model, as a loss; negative means a gain")),
+        "es_95_1y": _pct_column("ES 95%", tip("es")),
+        "diversification_ratio": pc("Div. ratio", format="%.2f",
+                                    help=tip("diversification_ratio", "Weighted asset volatility / portfolio "
+                                                                      "volatility")),
+        "effective_n": pc("Effective N", format="%.2f", help=tip("effective_n", "1 / sum of squared weights")),
+        "realised_cagr": _pct_column("Realised CAGR", tip("cagr", "In-sample")),
+        "max_drawdown": _pct_column("Max drawdown", tip("max_drawdown", "In-sample")),
+        "sortino": pc("Sortino", format="%.2f", help=tip("sortino", "In-sample")),
+        "calmar": pc("Calmar", format="%.2f", help=tip("calmar", "In-sample")),
+        "dsr": _pct_column("DSR", tip("dsr", "In-sample; see the Deflated Sharpe tab")),
+        "worst_case_return": _pct_column("Worst-case return", tip("worst_case_return", "A year; see the Wasserstein "
+                                                                                       "DRO tab")),
+        "within_constraints": st.column_config.CheckboxColumn("Within limits", help=tip("within_limits")),
     }, alt="Key portfolios and their risk measures")
     with st.expander("Weights and risk contributions", icon=":material/table:"):
         assets = list(result.inputs.assets)
         weights = frame[["portfolio", *[f"w_{a}" for a in assets]]].rename(columns={f"w_{a}": a for a in assets})
         risk = frame[["portfolio", *[f"rc_{a}" for a in assets]]].rename(columns={f"rc_{a}": a for a in assets})
         weights, risk = _pct_cols(weights, assets), _pct_cols(risk, assets)
-        cfg = {a: _pct_column(a) for a in assets}
-        st.markdown("Weights")
+        cfg = {"portfolio": st.column_config.TextColumn("Portfolio", pinned=True, help=tip("portfolio")),
+               **{a: _pct_column(a, explain_asset(a)) for a in assets}}
+        st.markdown("Weights", help=tip("weight"))
         st.dataframe(weights, hide_index=True, column_config=cfg, alt="Weights of the key portfolios")
-        st.markdown("Risk contributions")
+        st.markdown("Risk contributions", help=tip("risk_contribution"))
         st.dataframe(risk, hide_index=True, column_config=cfg, alt="Risk contributions of the key portfolios")
 
 
@@ -442,19 +450,22 @@ def _assets_tab(result: RunResult, data: ChartData, dark: bool) -> None:
     stats = _pct_cols(stats, ["expected_return", "volatility", "realised_cagr", "max_drawdown", "var_95_period",
                               "worst_period", "best_period"])
     st.dataframe(stats, hide_index=True, column_config={
-        "asset": st.column_config.TextColumn("Asset", pinned=True), "name": "Name", "category": "Category",
-        "type": "Type", "source": "Source",
-        "expected_return": _pct_column("Expected return"),
-        "volatility": _pct_column("Volatility"),
-        "sharpe": pc("Sharpe", format="%.2f"),
-        "realised_cagr": _pct_column("Realised CAGR", "In-sample"),
-        "sortino": pc("Sortino", format="%.2f"),
-        "max_drawdown": _pct_column("Max drawdown"),
-        "var_95_period": _pct_column("VaR 95% per period", "Historical, one return period"),
-        "skewness": pc("Skewness", format="%.2f"),
-        "excess_kurtosis": pc("Excess kurtosis", format="%.2f"),
-        "worst_period": _pct_column("Worst period"),
-        "best_period": _pct_column("Best period"),
+        "asset": st.column_config.TextColumn("Asset", pinned=True, help=tip("asset")),
+        "name": st.column_config.Column("Name", help=tip("name")),
+        "category": st.column_config.Column("Category", help=tip("category")),
+        "type": st.column_config.Column("Type", help=tip("type")),
+        "source": st.column_config.Column("Source", help=tip("source")),
+        "expected_return": _pct_column("Expected return", tip("expected_return")),
+        "volatility": _pct_column("Volatility", tip("volatility")),
+        "sharpe": pc("Sharpe", format="%.2f", help=tip("sharpe_ratio")),
+        "realised_cagr": _pct_column("Realised CAGR", tip("cagr", "In-sample")),
+        "sortino": pc("Sortino", format="%.2f", help=tip("sortino")),
+        "max_drawdown": _pct_column("Max drawdown", tip("max_drawdown")),
+        "var_95_period": _pct_column("VaR 95% per period", tip("var_period", "Historical, one return period")),
+        "skewness": pc("Skewness", format="%.2f", help=tip("skewness")),
+        "excess_kurtosis": pc("Excess kurtosis", format="%.2f", help=tip("excess_kurtosis")),
+        "worst_period": _pct_column("Worst period", tip("worst_period")),
+        "best_period": _pct_column("Best period", tip("best_period")),
     }, alt="Per-asset inputs and statistics")
     fig = asset_growth_plotly(data, dark=dark)
     if fig is not None:
@@ -466,7 +477,7 @@ def _explore_tab(result: RunResult, prefix: str, dark: bool) -> None:
     rid = run_id(result)
     modes = ["Target return", "Target volatility", "Risk aversion", "Your own weights"]
     mode = st.segmented_control("Choose a portfolio by", modes, default=modes[0], key=f"{prefix}_explore_mode",
-                                required=True)
+                                required=True, help=tip("explore"))
     top = f.max_return or f.efficient[-1]
     chosen: tuple[str, Portfolio] | None = None
     try:
@@ -476,7 +487,7 @@ def _explore_tab(result: RunResult, prefix: str, dark: bool) -> None:
                 st.info("The frontier is a single portfolio here.")
                 return
             target = st.slider("Target expected return (% a year)", lo, hi, (lo + hi) / 2, step=(hi - lo) / 200,
-                               format="%.2f", key=f"{prefix}_target_ret_{rid}")
+                               format="%.2f", key=f"{prefix}_target_ret_{rid}", help=tip("target_return"))
             p = ports.at_return(inputs, f.constraints, target / 100, rf)
             chosen = (f"Target return {target:.2f}%", p)
         elif mode == "Target volatility":
@@ -485,13 +496,13 @@ def _explore_tab(result: RunResult, prefix: str, dark: bool) -> None:
                 st.info("The frontier is a single portfolio here.")
                 return
             target = st.slider("Target volatility (% a year)", lo, hi, (lo + hi) / 2, step=(hi - lo) / 200,
-                               format="%.2f", key=f"{prefix}_target_vol_{rid}")
+                               format="%.2f", key=f"{prefix}_target_vol_{rid}", help=tip("target_volatility"))
             p = ports.at_volatility(inputs, f.constraints, target / 100, rf)
             chosen = (f"Target volatility {target:.2f}%", p)
         elif mode == "Risk aversion":
             ra = st.slider("Risk aversion", 0.5, 30.0, 4.0, step=0.5, key=f"{prefix}_ra_{rid}",
-                           help="Maximises expected return minus risk aversion times half the variance. "
-                                "Higher values move towards the GMV.")
+                           help=tip("risk_aversion", "Maximises expected return minus risk aversion times half the "
+                                                     "variance. Higher values move towards the GMV."))
             p = ports.max_utility(inputs, f.constraints, ra, rf)
             chosen = (f"Risk aversion {ra:g}", p)
         else:
@@ -513,10 +524,10 @@ def _own_weights(result: RunResult, prefix: str, rid: str) -> tuple[str, Portfol
     base = pd.DataFrame({"asset": assets, "weight_pct": [round(100 / len(assets), 2)] * len(assets)})
     st.caption("Weights in percent. Shorts are negative numbers.")
     edited = st.data_editor(base, hide_index=True, key=f"{prefix}_own_{rid}", column_config={
-        "asset": st.column_config.TextColumn("Asset", disabled=True),
-        "weight_pct": st.column_config.NumberColumn("Weight %", step=0.5, format="%.2f"),
+        "asset": st.column_config.TextColumn("Asset", disabled=True, help=tip("asset")),
+        "weight_pct": st.column_config.NumberColumn("Weight %", step=0.5, format="%.2f", help=tip("weight")),
     }, alt="Weights of your portfolio")
-    normalise = st.toggle("Rescale to 100%", value=True, key=f"{prefix}_own_norm_{rid}")
+    normalise = st.toggle("Rescale to 100%", value=True, key=f"{prefix}_own_norm_{rid}", help=tip("rescale"))
     weights = {a: float(w or 0.0) / 100 for a, w in zip(edited["asset"], edited["weight_pct"])}
     total = sum(weights.values())
     st.caption(f"Total {total:.2%}")
@@ -551,10 +562,10 @@ def _downloads_tab(result: RunResult, prefix: str) -> None:
                            icon=":material/data_object:", key=f"{prefix}_dl_json")
         st.download_button("Configuration (YAML)", data=lambda: _config_yaml(result),
                            file_name=f"{base}_config_{tag}.yaml", mime="application/x-yaml", on_click="ignore",
-                           icon=":material/settings:", key=f"{prefix}_dl_yaml",
-                           help="Run it again with: efrontier run <file>. Assets from your own data need the same "
-                                "registry (export and import a bundle).")
-    st.markdown("Static charts (PNG)")
+                           icon=":material/settings:", key=f"{prefix}_dl_yaml")
+    st.caption("Run the configuration again with `efrontier run <file>`. Assets from your own data need the same registry: "
+               "export and import a bundle.")
+    st.markdown("Static charts (PNG)", help=tip("charts_png"))
     with st.container(horizontal=True):
         for chart, label in PNG_LABELS.items():
             if ((chart == "history" and result.returns is None) or (chart == "dsr" and result.dsr is None)

@@ -305,6 +305,7 @@ def test_atlas_short_positions_and_edge_cases():
     fig = atlas_plotly(nothing)
     assert "No window could be computed" in fig.layout.annotations[0].text
     page = atlas_html(_fake_result(["SPY", "AGG", "GLD"], n=4, failed=(1,)), plotlyjs="cdn")
+    assert "efrontierHover({" in page and '"page":"through_time"' in page  # the learning cards, offline
     assert 'id="atlas-light"' in page and 'id="atlas-dark"' in page
     assert page.count("<tr>") == 5 and "fewer than two" in page and "NaN" not in page
     assert "Plotly.animate" not in page  # the page opens on the latest window; Play starts the animation

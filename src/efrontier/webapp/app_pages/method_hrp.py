@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.methods.hrp import HRPSettings
 from efrontier.webapp import methods_ui as ui
 
@@ -17,9 +18,9 @@ def settings_form() -> HRPSettings:
         years = ui.years_slider(KEY, 10, 3, 25)
         cost = ui.cost_input(KEY)
     with c2:
-        dial = st.slider("Schur dial", 0.0, 1.0, 0.5, step=0.25, key="hrp_dial",
-                         help="0 is hierarchical risk parity, 1 minimum variance")
-        lookback = st.select_slider("Estimation window (days)", [126, 252, 504], 252, key="hrp_lookback")
+        dial = st.slider("Schur dial", 0.0, 1.0, 0.5, step=0.25, key="hrp_dial", help=tip("schur_dial"))
+        lookback = st.select_slider("Estimation window (days)", [126, 252, 504], 252, key="hrp_lookback",
+                                    help=tip("estimation_window"))
     return HRPSettings(dial=float(dial), lookback_days=int(lookback), cost_bp=cost, years=years)
 
 

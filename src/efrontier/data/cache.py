@@ -7,8 +7,8 @@ A cached series is reused when it covers the requested window:
 * end: for windows ending today or yesterday the cache must be younger than ``ttl_hours``; for
   windows ending earlier it must have been fetched after the window ended.
 
-Otherwise the source is queried again from the earlier of the two starts up to today and the
-result is merged into the cache.
+Otherwise the source is queried again from the earlier of the two starts up to today. The result
+replaces the cache for that period; days before it that only the cache has are kept.
 """
 
 from __future__ import annotations
@@ -126,8 +126,11 @@ class PriceCache:
             fetch_start = min(start, date.fromisoformat(prev_meta["requested_start"]))  # type: ignore[type-var]
         fresh = source.fetch(symbol, fetch_start, None)
         merged = fresh.prices
-        if cached is not None:
-            merged = fresh.prices.combine_first(cached[0].prices)
+        if cached is not None and len(merged):
+            # The new download replaces its whole period, so a wrong price that the source has withdrawn goes too.
+            # Only older days are kept, for sources with a short history (CoinGecko's free plan: one year).
+            old = cached[0].prices
+            merged = pd.concat([old[old.index < merged.index[0]], merged])
         result = PriceSeries(merged, fresh.currency or (cached[0].currency if cached else None), fresh.meta)
         self.save(source.name, symbol, result, fetch_start, full)
         out = result.window(start, end)

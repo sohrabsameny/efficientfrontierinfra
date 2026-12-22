@@ -11,7 +11,7 @@ import pytest
 pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
-from conftest import FakeYahoo  # noqa: E402
+from conftest import FakeYahoo, unexplained  # noqa: E402
 from efrontier import __version__  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,9 +37,10 @@ def _button(at, label):
     return found[0]
 
 
-def _ok(at):
+def _ok(at, own=("Mine", "Point", "A", "B", "EUFUND")):
     assert not at.exception, [e.value for e in at.exception]
     assert not at.error, [e.value for e in at.error]
+    assert unexplained(at, own) == []  # every phrase on the page has its place in the glossary
 
 
 def test_frontier_page(app):
@@ -232,6 +233,47 @@ def test_guide_page(app):
     _ok(at)
     text = " ".join(m.value for m in at.markdown)
     assert "Your own data: the file" in text and "Where the estimates mislead" in text
+
+
+def test_glossary_page(app):
+    import efrontier.webapp.state as state
+    from efrontier.glossary import TOPICS, glossary
+
+    at = app
+    at.switch_page(state.page_path("glossary")).run()
+    _ok(at)
+    assert at.title[0].value == "Glossary" and f"{len(glossary())} terms" in at.caption[0].value
+    first = at.markdown[0].value
+    assert first.startswith("#### Efficient frontier") and first.count("#### ") > 40  # a whole topic, to read as a course
+    for topic in TOPICS:
+        at.selectbox(key="glossary_topic").set_value(topic).run()
+        _ok(at)
+        assert at.subheader[0].value == TOPICS[topic]
+    at.text_input(key="glossary_query").set_value("wash sale").run()
+    _ok(at)
+    assert at.subheader[0].value == "1 result" and "Wash-sale rule" in at.markdown[0].value
+    at.text_input(key="glossary_query").set_value("zzzz").run()
+    assert any("Nothing found" in i.value for i in at.info)
+
+
+def test_hover_cards_can_be_switched_off(app):
+    """The cards come with every page while the switch is on, with the visitor's own assets among them."""
+    import efrontier.webapp.state as state
+
+    def cards(at):
+        found = [e.proto for e in at.main if getattr(e, "type", "") == "bidi_component"]
+        return json.loads(found[0].json) if found else None
+
+    at = app
+    assert at.toggle(key="learn_on").value is True
+    data = cards(at)
+    data = data.get("data", data) if isinstance(data, dict) else data
+    assert "risk_free_rate" in json.dumps(data)
+    at.toggle(key="learn_on").set_value(False).run()
+    _ok(at)
+    assert cards(at) is None
+    at.switch_page(state.page_path("guide")).run()  # the choice holds on every page
+    assert at.toggle(key="learn_on").value is False and cards(at) is None
 
 
 def test_public_mode_never_uses_a_server_key(app, monkeypatch):

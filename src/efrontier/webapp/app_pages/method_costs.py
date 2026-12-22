@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.methods.costs import CostSettings, rolling_cost_drag
 from efrontier.webapp import methods_ui as ui
 
@@ -18,11 +19,13 @@ def settings_form() -> CostSettings:
         cost = ui.cost_input(KEY)
     with c2:
         multiplier = st.slider("Cost multiplier", 0.0, 20.0, 5.0, step=0.5, key="cost_mult",
-                               help="How heavily trades are charged when choosing: 1 is their cost, more trades less")
-        objective = st.radio("Objective", list(OBJECTIVES), format_func=OBJECTIVES.get, key="cost_obj")
+                               help=tip("cost_multiplier"))
+        objective = st.radio("Objective", list(OBJECTIVES), format_func=OBJECTIVES.get, key="cost_obj",
+                             help=tip("objective"))
     with c3:
-        gamma = st.slider("Risk aversion", 1.0, 20.0, 5.0, step=0.5, key="cost_gamma")
-        lookback = st.select_slider("Estimation window (days)", [126, 252, 504], 252, key="cost_lookback")
+        gamma = st.slider("Risk aversion", 1.0, 20.0, 5.0, step=0.5, key="cost_gamma", help=tip("risk_aversion"))
+        lookback = st.select_slider("Estimation window (days)", [126, 252, 504], 252, key="cost_lookback",
+                                    help=tip("estimation_window"))
     return CostSettings(cost_bp=cost, multiplier=float(multiplier), objective=objective, risk_aversion=float(gamma),
                         lookback_days=int(lookback), years=years)
 

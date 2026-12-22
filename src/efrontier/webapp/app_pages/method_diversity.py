@@ -6,6 +6,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.methods.diversity import DiversitySettings
 from efrontier.webapp import methods_ui as ui
 
@@ -17,16 +18,16 @@ def settings_form() -> DiversitySettings:
     with c1:
         years = ui.years_slider(KEY, 10, 2, 25)
         cost = ui.cost_input(KEY)
-        p = st.slider("Parameter p", -1.0, 1.0, 0.5, step=0.25, key="div_p",
-                      help="1 is the benchmark itself, 0 equal weight, below 0 leans to the smallest holdings")
+        p = st.slider("Parameter p", -1.0, 1.0, 0.5, step=0.25, key="div_p", help=tip("parameter_p"))
     with c2:
         st.markdown("**Market capitalisations** (optional, any one unit, at the end date). Without them the "
-                    "benchmark is the base mix bought once and left to drift.")
+                    "benchmark is the base mix bought once and left to drift.", help=tip("market_cap"))
         assets = st.session_state.get("assets", [])
         caps = st.data_editor(pd.DataFrame({"asset": assets, "cap": [None] * len(assets)}).astype({"cap": "float64"}),
                               hide_index=True, key=f"div_caps_{'|'.join(assets)}", column_config={
-                                  "asset": st.column_config.TextColumn("Asset", disabled=True),
-                                  "cap": st.column_config.NumberColumn("Capitalisation", min_value=0.0)},
+                                  "asset": st.column_config.TextColumn("Asset", disabled=True, help=tip("asset")),
+                                  "cap": st.column_config.NumberColumn("Capitalisation", min_value=0.0,
+                                                                       help=tip("market_cap"))},
                               alt="Market capitalisations")
     given = {r["asset"]: float(r["cap"]) for r in caps.to_dict("records") if pd.notna(r["cap"]) and r["cap"] > 0}
     if 0 < len(given) < len(assets):

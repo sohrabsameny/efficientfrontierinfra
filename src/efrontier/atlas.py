@@ -29,8 +29,9 @@ from typing import Sequence
 
 import numpy as np
 
+from . import glossary
 from .dsr import probability
-from .plotting import _CSS, DARK, FONT, LIGHT, MAX_SLOTS, OTHER_DARK, OTHER_LIGHT, SLOTS_DARK, SLOTS_LIGHT, _esc
+from .plotting import _CSS, DARK, EXPLAIN_NOTE, FONT, LIGHT, MAX_SLOTS, OTHER_DARK, OTHER_LIGHT, SLOTS_DARK, SLOTS_LIGHT, _esc
 from .rolling import RollingResult, WindowResult, years_text
 
 BAR = 0.40  # column width, in window slots
@@ -688,7 +689,7 @@ def atlas_html(result: RollingResult, *, title: str | None = None, plotlyjs: str
 <div class="theme">Theme: <span id="theme-label">auto</span>
 <button onclick="efrontierSetTheme('auto')">Auto</button><button onclick="efrontierSetTheme('light')">Light</button><button onclick="efrontierSetTheme('dark')">Dark</button></div>
 <h1>{_esc(title)}</h1>
-<p class="sub">{sub}</p>
+<p class="sub">{sub}</p>{EXPLAIN_NOTE}
 <div class="card only-light">{div(False)}</div>
 <div class="card only-dark">{div(True)}</div>
 <p class="note">Each window's weights are the best mix in hindsight over that window, not a forecast. A filled DSR head
@@ -712,4 +713,4 @@ function efrontierSetTheme(mode) {{
 }}
 window.addEventListener('load', () => efrontierSetTheme('auto'));
 </script>
-</body></html>"""
+{glossary.script(page="through_time")}</body></html>"""

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.webapp.state import DOCS_DIR, page_path
 
-st.title("Guide")
+st.title("Guide", help=tip("guide"))
 with st.container(horizontal=True):
     st.page_link(page_path("add_assets"), label="Add assets", icon=":material/add_circle:")
     st.page_link(page_path("frontier"), label="Frontier", icon=":material/show_chart:")

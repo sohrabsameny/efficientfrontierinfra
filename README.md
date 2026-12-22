@@ -1,4 +1,4 @@
-# efrontier v0.13: efficient frontier infrastructure
+# efrontier v0.14: efficient frontier infrastructure
 
 [![tests](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml/badge.svg)](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml)
 
@@ -18,7 +18,7 @@ nonlinear shrinkage, hierarchical risk parity, causal graphs, a goals-based plan
 portfolio and an overfitting audit of all the others) are each tested after trading costs
 against a benchmark of their own, with a deflated Sharpe test of the gain. Everything can be computed
 in **US dollars, Chinese yuan, Japanese yen, euros or British pounds**, whatever currency an asset
-trades in.
+trades in. And every phrase on the screen **explains itself**: rest the pointer on it.
 
 New assets can also be described in plain words ("Emaar Properties", "the Arbitrum token"): with a
 Claude or OpenRouter key, an LLM agent identifies the instrument and the data source. Prices always
@@ -76,7 +76,7 @@ Run it locally with `efrontier web`, or deploy it on Streamlit Community Cloud (
   * **Views and tail risk**: past scenarios reweighted until they agree with a momentum view or with
     expected returns you type in, then mean against CVaR;
   * **Calibrated worst case**: a robust mix whose worst case is sized by past forecast errors;
-  * **Covariance**: minimum variance on nonlinear (QIS) against linear shrinkage;
+  * **Covariance shrinkage**: minimum variance on nonlinear (QIS) against linear shrinkage;
   * **Risk tree**: hierarchical risk parity, with the Schur dial to minimum variance;
   * **Causal links**: a graph of which asset moves which, and the mix it implies;
   * **Goal planner**: how much risk to take each year to reach an amount by a date;
@@ -89,6 +89,15 @@ Run it locally with `efrontier web`, or deploy it on Streamlit Community Cloud (
   (Yahoo Finance, CoinGecko, Binance, with search), or a description resolved by an LLM.
 * **Your assets**: preview, remove, export and import your assets as one JSON bundle.
 * **Guide**: how to add your own data, and how every number is computed.
+* **Glossary**: every term of the app, by topic or by search.
+
+**Learning as you go.** Rest the pointer on any phrase (a setting, an option, a tab, a menu entry, a chart's
+legend, a table's column or row, a term inside a sentence) and a card explains it in at least two short
+paragraphs, what it is and how to use it here, with a link to Wikipedia or to the original paper. Terms
+inside a sentence have a dotted line below them. The question marks beside settings and figures show the
+same text by keyboard and on touch screens. A switch at the foot of each page turns the cards off. The
+downloaded HTML pages carry them too, offline. The texts are plain Markdown in
+`src/efrontier/glossary/terms/`, one file per topic, and the tests check that no phrase is left without one.
 
 The app follows the visitor's light or dark setting, and so do the charts.
 
@@ -151,18 +160,18 @@ Each run writes a timestamped folder under `runs/` (the version is in every file
 
 | File | Content |
 | --- | --- |
-| `frontier_v0.13.html` | Interactive report with every chart and table (light and dark themes, works offline) |
-| `frontier_v0.13.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
-| `dsr_v0.13.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
-| `dro_v0.13.png`, `robust_frontier_v0.13.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
-| `weights_v0.13.png`, `risk_v0.13.png` | Weights and risk contributions along the efficient frontier |
-| `correlation_v0.13.png` | Correlation heatmap |
-| `history_v0.13.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
-| `frontier_points_v0.13.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
-| `portfolios_v0.13.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
-| `dro_path_v0.13.csv`, `robust_frontier_v0.13.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
-| `asset_inputs_v0.13.csv`, `correlation_v0.13.csv`, `growth_v0.13.csv` | Inputs and statistics per asset, correlations, growth paths |
-| `report_v0.13.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
+| `frontier_v0.14.html` | Interactive report with every chart and table (light and dark themes, works offline) |
+| `frontier_v0.14.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
+| `dsr_v0.14.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
+| `dro_v0.14.png`, `robust_frontier_v0.14.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
+| `weights_v0.14.png`, `risk_v0.14.png` | Weights and risk contributions along the efficient frontier |
+| `correlation_v0.14.png` | Correlation heatmap |
+| `history_v0.14.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
+| `frontier_points_v0.14.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
+| `portfolios_v0.14.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
+| `dro_path_v0.14.csv`, `robust_frontier_v0.14.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
+| `asset_inputs_v0.14.csv`, `correlation_v0.14.csv`, `growth_v0.14.csv` | Inputs and statistics per asset, correlations, growth paths |
+| `report_v0.14.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
 
 ## Your own data
 
@@ -377,8 +386,9 @@ src/efrontier/
   plotting.py         matplotlib and Plotly charts, HTML report
   report.py           output files
   cli.py, service.py  command line, REST API
-  webapp/             Streamlit app: app.py, app_pages/, components.py, methods_ui.py, state.py
+  webapp/             Streamlit app: app.py, app_pages/, components.py, methods_ui.py, learn.py, state.py
   docs/               adding_assets.md, method.md (also shown in the app)
+  glossary/           terms/*.md: the learning texts, one file per topic; hover.js: the cards; lookup and search
 configs/              example configurations
 scripts/              catalogue_bot.py, run by the catalogue workflow
 .github/              tests and catalogue workflows; the asset suggestion form

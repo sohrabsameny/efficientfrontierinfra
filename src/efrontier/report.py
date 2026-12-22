@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
-from . import __version__
+from . import __version__, glossary
 from .analytics import risk_contributions
 from .plotting import (
     chart_data,
@@ -182,6 +182,7 @@ def html_page(result: RunResult, plotlyjs: str | None = None, selected=None) -> 
         chart_data(result, selected), extra_rows=_asset_rows(result), warnings=result.warnings,
         notes=result.data_notes, plotlyjs=plotlyjs or result.config.plot.plotlyjs,
         analytics=result.analytics(), asset_stats=result.asset_stats(),
+        explain=glossary.script(glossary.asset_entry(a.spec) for a in result.assets if a.spec.key not in glossary.glossary()),
     )
 
 

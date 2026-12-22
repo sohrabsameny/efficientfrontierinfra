@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.methods.reference import ReferenceSettings
 from efrontier.webapp import methods_ui as ui
 
@@ -18,8 +19,9 @@ def settings_form() -> ReferenceSettings:
         cost = ui.cost_input(KEY)
     with c2:
         active = st.slider("Active risk budget (% a year)", 0.5, 15.0, 3.0, step=0.5, key="ref_active",
-                           help="The largest tracking error against the reference mix")
-        lookback = st.select_slider("Estimation window (days)", [126, 252, 504], 252, key="ref_lookback")
+                           help=tip("active_budget"))
+        lookback = st.select_slider("Estimation window (days)", [126, 252, 504], 252, key="ref_lookback",
+                                    help=tip("estimation_window"))
     return ReferenceSettings(active_risk=active / 100, lookback_days=int(lookback), cost_bp=cost, years=years)
 
 

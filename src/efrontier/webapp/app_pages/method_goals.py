@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import streamlit as st
 
+from efrontier.glossary import tip
 from efrontier.methods.goals import GoalSettings
 from efrontier.webapp import methods_ui as ui
+from efrontier.webapp.learn import explain_asset
 
 KEY = "goals"
 CHART = {"displaylogo": False}
@@ -14,16 +16,18 @@ CHART = {"displaylogo": False}
 def settings_form() -> GoalSettings:
     c1, c2, c3 = st.columns(3, gap="large")
     with c1:
-        initial = st.number_input("Starting amount", 100.0, 1e12, 100_000.0, step=10_000.0, key="goal_initial")
-        yearly = st.number_input("Added each year", 0.0, 1e11, 12_000.0, step=1_000.0, key="goal_yearly")
+        initial = st.number_input("Starting amount", 100.0, 1e12, 100_000.0, step=10_000.0, key="goal_initial",
+                                  help=tip("starting_amount"))
+        yearly = st.number_input("Added each year", 0.0, 1e11, 12_000.0, step=1_000.0, key="goal_yearly",
+                                 help=tip("yearly_addition"))
     with c2:
         goal = st.number_input("Goal (0 = what the middle mix reaches half the time)", 0.0, 1e14, 0.0, step=50_000.0,
-                               key="goal_goal")
-        horizon = st.slider("Years to go", 2, 40, 10, key="goal_horizon")
+                               key="goal_goal", help=tip("goal"))
+        horizon = st.slider("Years to go", 2, 40, 10, key="goal_horizon", help=tip("horizon"))
     with c3:
         years = ui.years_slider(KEY, 15, 5, 25)
         shrink = st.slider("Pull expected returns together (%)", 0, 100, 50, step=10, key="goal_shrink",
-                           help="Past averages forecast poorly. 100 gives every asset the same expected return")
+                           help=tip("pull_returns"))
         cost = ui.cost_input(KEY)
     return GoalSettings(initial=float(initial), yearly=float(yearly), goal=float(goal) or None, horizon=int(horizon),
                         mean_shrink=shrink / 100, cost_bp=cost, years=years)
@@ -42,10 +46,13 @@ def extra(result) -> None:
     with st.expander("Every mix the plan can use"):
         table = result.tables["mixes"]
         st.dataframe(table, hide_index=True, column_config={
-            "mix": "Mix", "expected_return": st.column_config.NumberColumn("Expected return", format="percent"),
-            "volatility": st.column_config.NumberColumn("Volatility", format="percent"),
-            "chance_if_fixed": st.column_config.NumberColumn("Chance if held throughout", format="percent"),
-            **{a: st.column_config.NumberColumn(a, format="percent") for a in result.assets}}, alt="The mixes")
+            "mix": st.column_config.Column("Mix", help=tip("mix_number")),
+            "expected_return": st.column_config.NumberColumn("Expected return", format="percent",
+                                                                           help=tip("expected_return")),
+            "volatility": st.column_config.NumberColumn("Volatility", format="percent", help=tip("volatility")),
+            "chance_if_fixed": st.column_config.NumberColumn("Chance if held throughout", format="percent",
+                                                             help=tip("chance_held")),
+            **{a: st.column_config.NumberColumn(a, format="percent", help=explain_asset(a)) for a in result.assets}}, alt="The mixes")
 
 
 HOW = """
