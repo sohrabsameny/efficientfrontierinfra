@@ -44,7 +44,8 @@ def market(tmp_path_factory):
 
 def test_market_data_and_fixed_cash(market):
     assert market.assets == ("SPY", "AGG", "GLD")
-    assert market.rf_source == "fixed 2.00%" and abs(float(market.rf.iloc[0]) - 0.02 / 252) < 1e-15
+    assert market.rf_source == "fixed 2.00%" and market.rf.sum() == pytest.approx(
+        0.02 * (market.prices.index[-1] - market.prices.index[0]).days / 365.25)
     assert len(market.returns) == len(market.prices) - 1
     assert market.since(3).start > market.start
 

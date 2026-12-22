@@ -154,7 +154,7 @@ def test_add_use_and_remove_manual_asset(workspace):
     res = run(cfg, workspace=workspace, write_outputs=False)
     assert res.estimation.diagnostics["frequency"] == "monthly"
     assert any("monthly data" in w for w in res.warnings)  # weekly was asked for
-    assert any("EURUSD=X" in n for n in res.data_notes["MYFUND"])
+    assert any("from EUR to USD" in n for n in res.data_notes["MYFUND"])
     assert workspace.remove_asset("MYFUND") is True
     assert workspace.registry.get("MYFUND") is None
     with pytest.raises(DataUnavailableError):

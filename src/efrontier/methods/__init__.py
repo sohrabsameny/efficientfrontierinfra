@@ -241,7 +241,10 @@ def run_method(key: str, config, workspace, settings=None, weights: dict | None 
     data = market.since(s.years) if market is not None else \
         load_market(config, workspace, s.years, end, progress or _q, cash=cash)
     _check_weights(weights, data.assets)
-    return method.module.run(data, s, weights, progress)
+    result = method.module.run(data, s, weights, progress)
+    if config is not None:
+        result.settings["base_currency"] = config.data.base_currency
+    return result
 
 
 def _q(_: str) -> None:

@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.12 (2026-12-22)
+
+Choose the currency you count in: US dollars, Chinese yuan, Japanese yen, euros or British pounds.
+
+- **Base currency on every page.** One choice, shared like the choice of assets. Every asset converts
+  into every base currency: all 69 shared assets were checked on 25 years of real prices in all five.
+- **Exchange rates.** The Federal Reserve's daily rates since 1986 (the euro since 1999) ship with the
+  package, continued by Yahoo for the newest days. Before, conversions read Yahoo's pair for each
+  currency, whose history is shorter and has bad ticks of up to 15%. All conversions now go through the
+  US dollar and agree with each other. `scripts/update_currency_data.py` rebuilds the files.
+- **Exchange rates page**, `efrontier fx {USD,CNY,JPY,EUR,GBP}` and `GET /fx/{base}`: the history of all
+  20 conversions, with CSV downloads.
+- **Local cash rates.** Through time and the methods use the base currency's own short-term rate, not
+  the US Treasury bill, whatever the currency. Changing the currency also sets the fixed risk-free rate.
+- **20 local assets**, a share index fund, three shares and a government bond fund each in London,
+  Tokyo, the euro area and mainland China.
+- **Fixed: years on mixed calendars.** The methods counted 252 days a year. With assets from exchanges
+  that close on different days there are fewer, which overstated growth a year. Years now follow the
+  calendar and cash earns interest over weekends and holidays. Results on US assets move only slightly.
+
 ## v0.11 (2026-12-19)
 
 The jump-model regimes follow the published method more closely. On real prices the v0.10 defaults

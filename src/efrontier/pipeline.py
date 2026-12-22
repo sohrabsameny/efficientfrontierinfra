@@ -433,8 +433,7 @@ def fetch_prices(
     """Prices per asset key (converted to ``base_currency`` when set), notes, quote currencies and display names."""
     converter = None
     if base_currency:
-        fx_source = workspace.sources.get("yahoo")
-        converter = CurrencyConverter(base_currency, fx_source, workspace.cache) if fx_source else None
+        converter = CurrencyConverter(base_currency, workspace.sources.get("yahoo"), workspace.cache)
     prices: dict[str, pd.Series] = {}
     notes: dict[str, list[str]] = {}
     currencies: dict[str, str | None] = {}
@@ -450,9 +449,7 @@ def fetch_prices(
         if series.meta.get("history_truncated_to_365_days"):
             asset_notes.append("CoinGecko free tier: only the last 365 days are available")
         values = series.prices
-        if base_currency:
-            if converter is None:
-                raise InputError("currency conversion needs the yahoo source for FX rates")
+        if converter is not None:
             values, _, conv_notes = converter.to_base(values, currency, start, end)
             asset_notes += conv_notes
         prices[spec.key] = values

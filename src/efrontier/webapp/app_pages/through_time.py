@@ -18,10 +18,10 @@ from efrontier.dsr import probability
 from efrontier.errors import EfrontierError
 from efrontier.rolling import RollingResult, RollingSettings, rolling_dsr, window_bounds, window_label, years_text
 from efrontier.webapp.components import dark_mode
-from efrontier.webapp.state import DEFAULT_ASSETS, page_path, workspace
+from efrontier.webapp.state import DEFAULT_ASSETS, currency_picker, follow_currency, page_path, workspace
 
 FREQUENCIES = {"daily": "Daily", "weekly": "Weekly", "monthly": "Monthly"}
-RF_MODES = {"tbill": "Each window's 3-month T-bill rate", "fixed": "One fixed rate"}
+RF_MODES = {"tbill": "Each window's short-term rate", "fixed": "One fixed rate"}
 COVARIANCES = {"ledoit_wolf": "Ledoit-Wolf shrinkage", "sample": "Sample", "ewma": "Exponentially weighted (EWMA)"}
 SR0_FROM = {
     "simulated": "Your search on no-skill resamples",
@@ -57,6 +57,9 @@ with st.container(horizontal=True, vertical_alignment="bottom"):
              "younger assets appear in the later windows.")
     st.page_link(page_path("add_assets"), label="Add an asset", icon=":material/add:")
 
+base_ccy = currency_picker()
+follow_currency("roll_rf")
+
 with st.form("rolling_settings"):
     c1, c2, c3 = st.columns(3, gap="large")
     with c1:
@@ -78,10 +81,11 @@ with st.form("rolling_settings"):
         rf_mode = st.radio("Risk-free rate", list(RF_MODES), format_func=RF_MODES.get, key="roll_rf_mode",
                            persist_state="session",
                            help="Rates ran from almost zero to above 5% over 25 years, and the maximum-DSR mix depends "
-                                "on them. The T-bill rate (FRED DTB3) is averaged over each window.")
+                                "on them. The base currency's short-term rate (for US dollars the 3-month T-bill) is "
+                                "averaged over each window.")
         rf_pct = st.number_input("Fixed rate (% a year)", value=4.0, step=0.25, format="%.2f", key="roll_rf",
                                  persist_state="session",
-                                 help="With a fixed rate, and in any window without a T-bill rate")
+                                 help="With a fixed rate, and in any window without a short-term rate")
     with c3:
         long_only = st.toggle("Long-only (no short selling)", True, key="roll_long", persist_state="session")
         max_w = st.slider("Maximum weight per asset (%)", 5, 100, 100, step=5, key="roll_maxw", persist_state="session")
@@ -101,7 +105,6 @@ with st.form("rolling_settings"):
             simulations = st.slider("No-skill resamples per window", 50, 400, 200, step=50, key="roll_sims",
                                     persist_state="session",
                                     help="Used when SR₀ comes from resamples. Fewer is faster and noisier.")
-            base_ccy = st.text_input("Base currency", "USD", key="roll_ccy", persist_state="session", max_chars=3)
     submitted = st.form_submit_button("Compute through time", type="primary", icon=":material/play_arrow:")
 
 end_date = end or utc_today()
@@ -130,7 +133,7 @@ def _config() -> dict:
         "analysis": {"dsr": {"enabled": True, "sr0_from": sr0_from, "confidence": conf / 100, "search": "all",
                              "simulations": simulations},
                      "dro": {"enabled": False}},
-        "data": {"base_currency": base_ccy.strip().upper() or None},
+        "data": {"base_currency": base_ccy},
     }
     if max_w < 100:
         raw["constraints"]["default_bounds"] = [0.0 if long_only else -max_w / 100, max_w / 100]
@@ -161,8 +164,9 @@ def _show(result: RollingResult) -> None:
 
     A function, so that an early return leaves the rest of the app (its footer) to run: st.stop() would not.
     """
-    if set(result.assets) != set(selected):
-        st.info("These results are for the assets computed last. Compute again to include your changes.",
+    if set(result.assets) != set(selected) or result.base_currency != base_ccy:
+        st.info(f"These results are for the assets and base currency computed last ({result.base_currency}). "
+                "Compute again to include your changes.",
                 icon=":material/history:")
     for note in result.warnings:
         st.warning(note, icon=":material/warning:")

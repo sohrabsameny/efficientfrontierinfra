@@ -66,7 +66,7 @@ Templates with twelve illustrative rows are on the *Add assets* page and from
    history shortens the window for all. A run warns when a history ends more than 30 days before
    the others.
 10. **Currency.** Give the ISO code (`USD`, `EUR`, `AED` ...). A run converts the series into the
-    base currency with the daily exchange rate from Yahoo Finance (for EUR into USD: `EURUSD=X`),
+    base currency with the exchange rate of each day (Federal Reserve rates, then Yahoo Finance),
     and stops with a message when that rate covers less than 80% of your dates. Leave the currency
     empty when the values are already in the base currency or should be used as they are.
 11. **Comments and size.** Lines starting with `#` are skipped. Up to 200,000 rows; uploads in the
@@ -263,5 +263,5 @@ covariance still comes from the price history.
 | has only annual data | At least quarterly data is needed |
 | returns are measured monthly for every asset (warning) | Expected when your data is monthly |
 | only N returns are available on common dates | Use a longer history, a finer frequency, or drop the shortest series |
-| the FX series ... covers only N% of the price dates | Check the currency code, or leave it empty if the values are already in the base currency |
+| the ... exchange rate ... covers only N% of the price dates | Check the currency code, or leave it empty if the values are already in the base currency |
 | 'KEY' is a built-in asset / already used | Choose another key, or tick *Replace* for one of your own |

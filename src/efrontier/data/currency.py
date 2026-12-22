@@ -1,8 +1,8 @@
-"""Conversion of price series into one base currency, using FX rates from Yahoo Finance.
+"""Conversion of price series into one base currency.
 
 Returns computed in different currencies are not comparable, so every asset is converted to the
-base currency before estimation. Yahoo quotes ``EURUSD=X`` as US dollars per euro, so a EUR price
-times that rate is a USD price. Minor units (GBp, ZAc, ILA, and USX for US futures quoted in
+base currency before estimation: a price in euros times the dollars per euro is a price in dollars.
+``efrontier.data.fx`` holds the exchange rates. Minor units (GBp, ZAc, ILA, and USX for US futures quoted in
 cents, such as CBOT wheat) are scaled to major units first.
 Stablecoin quotes (USDT, USDC and similar) are treated as USD, which is an approximation and is
 reported as such.
@@ -17,13 +17,14 @@ import pandas as pd
 from ..errors import DataUnavailableError
 from .base import DataSource
 from .cache import PriceCache
+from .fx import CRYPTO, FxRates
 
 MINOR_UNITS = {
     "GBp": ("GBP", 0.01), "GBX": ("GBP", 0.01), "ZAc": ("ZAR", 0.01), "ZAC": ("ZAR", 0.01), "ILA": ("ILS", 0.01),
     "USX": ("USD", 0.01),  # Yahoo's code for US cents, e.g. KE=F and ZW=F wheat futures
 }
 STABLECOINS = {"USDT", "USDC", "FDUSD", "TUSD", "BUSD", "DAI", "USDP", "PYUSD"}
-CRYPTO_QUOTES = {"BTC", "ETH", "BNB", "SOL"}
+CRYPTO_QUOTES = CRYPTO
 FFILL_DAYS = 5
 #: Minimum share of an asset's price dates that the FX series must cover.
 MIN_FX_COVERAGE = 0.8
@@ -50,13 +51,6 @@ def normalise_currency(code: str | None) -> tuple[str | None, float, str | None]
     return up, 1.0, None
 
 
-def fx_symbol(from_ccy: str, to_ccy: str) -> str:
-    """Yahoo symbol quoting units of ``to_ccy`` per one ``from_ccy``."""
-    if from_ccy in CRYPTO_QUOTES:
-        return f"{from_ccy}-{to_ccy}"
-    return f"{from_ccy}{to_ccy}=X"
-
-
 def apply_fx(prices: pd.Series, fx: pd.Series) -> pd.Series:
     """Multiply prices by the FX rate in force on each date (rates forward-filled up to 5 days)."""
     fx = fx.sort_index()
@@ -67,26 +61,18 @@ def apply_fx(prices: pd.Series, fx: pd.Series) -> pd.Series:
 
 
 class CurrencyConverter:
-    def __init__(self, base: str, fx_source: DataSource, cache: PriceCache | None = None):
-        self.base = base.upper()
-        self.fx_source = fx_source
-        self.cache = cache
-        self._fx: dict[str, pd.Series] = {}
+    """Converts prices into ``base``. Rates go through the US dollar: see ``efrontier.data.fx``."""
+
+    def __init__(self, base: str, fx_source: DataSource | None = None, cache: PriceCache | None = None):
+        self.base = base.strip().upper()
+        self.rates = FxRates(fx_source, cache)
 
     def rate(self, ccy: str, start: date | None, end: date | None) -> pd.Series:
-        key = ccy
-        if key not in self._fx:
-            symbol = fx_symbol(ccy, self.base)
-            try:
-                series = (
-                    self.cache.get(self.fx_source, symbol, start, end)
-                    if self.cache is not None
-                    else self.fx_source.fetch(symbol, start, end)
-                )
-            except DataUnavailableError as exc:
-                raise DataUnavailableError(f"no FX rate {symbol} to convert {ccy} into {self.base}: {exc}") from exc
-            self._fx[key] = series.prices
-        return self._fx[key]
+        """Units of the base currency per unit of ``ccy``, up to ``end`` at least."""
+        try:
+            return self.rates.cross(ccy, self.base, start, end)
+        except DataUnavailableError as exc:
+            raise DataUnavailableError(f"no exchange rate to convert {ccy} into {self.base}: {exc}") from exc
 
     def to_base(
         self, prices: pd.Series, currency: str | None, start: date | None = None, end: date | None = None
@@ -98,19 +84,23 @@ class CurrencyConverter:
             notes.append(f"currency unknown; prices are assumed to be in {self.base}")
             return prices, None, notes
         scaled = prices * mult
-        if iso == self.base:
+        if iso == self.base or scaled.empty:
             return scaled, iso, notes
         if iso not in ISO_CODES and iso not in CRYPTO_QUOTES:
             notes.append(f"'{iso}' is not a common ISO 4217 currency code; check the currency of this asset")
-        fx = self.rate(iso, start, end)
-        converted = apply_fx(scaled, fx)
-        coverage = len(converted) / max(len(scaled), 1)
-        if coverage < MIN_FX_COVERAGE:
-            span = f"{fx.index[0].date()} to {fx.index[-1].date()}" if len(fx) else "no dates"
+        # rates are needed up to the last price, which can be long before the end of the window
+        fx = self.rate(iso, start, scaled.index[-1].date())
+        span = f"{fx.index[0].date()} to {fx.index[-1].date()}" if len(fx) else "no dates"
+        covered = scaled[scaled.index >= fx.index[0]] if len(fx) else scaled
+        converted = apply_fx(covered, fx)
+        coverage = len(converted) / max(len(covered), 1)
+        if coverage < MIN_FX_COVERAGE or not len(converted):
             raise DataUnavailableError(
-                f"the FX series {fx_symbol(iso, self.base)} ({len(fx)} rates, {span}) covers only "
-                f"{coverage:.0%} of the {len(scaled)} price dates; check that '{iso}' is the right currency, "
+                f"the {iso} to {self.base} exchange rate ({len(fx)} rates, {span}) covers only "
+                f"{coverage:.0%} of the {len(covered)} price dates; check that '{iso}' is the right currency, "
                 "or set base_currency to none to skip conversion"
             )
-        notes.append(f"converted from {iso} to {self.base} with {fx_symbol(iso, self.base)}")
+        if len(covered) < len(scaled):
+            notes.append(f"prices before {fx.index[0].date()}, the first {iso} to {self.base} rate, were left out")
+        notes.append(f"converted from {iso} to {self.base} at the daily exchange rate")
         return converted, iso, notes

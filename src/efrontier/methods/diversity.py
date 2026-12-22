@@ -33,6 +33,7 @@ from .common import (
     growth_frame,
     metrics,
     month_ends,
+    per_year,
     schedule,
     simulate,
 )
@@ -125,7 +126,7 @@ def run(market: MarketData, settings: DiversitySettings | None = None, weights: 
     strategies = {k: metrics(v, rf, runs[k]) for k, v in nets.items()}
     chosen = label(s.p)
     gain = gain_test(nets[chosen], nets["Market (buy-and-hold)"], s.trials)
-    years = len(rets) / 252
+    years = len(rets) / per_year(rets.index)
     rows = []
     for p in values:
         total = math.log((1.0 + nets[label(p)]).prod()) - math.log((1.0 + nets["Market (buy-and-hold)"]).prod())

@@ -10,6 +10,7 @@ from .cache import PriceCache
 from .coingecko import CoinGeckoSource
 from .csv_source import CSVSource
 from .currency import CurrencyConverter, normalise_currency
+from .fx import BASE_CURRENCIES, FxRates
 from .fred import FredSource
 from .manual import ManualSource, ManualStore, MemoryManualStore, parse_series, read_table
 from .synthetic import SyntheticSource
@@ -48,7 +49,9 @@ __all__ = [
     "BinanceSource",
     "CSVSource",
     "CoinGeckoSource",
+    "BASE_CURRENCIES",
     "CurrencyConverter",
+    "FxRates",
     "DataSource",
     "FredSource",
     "PriceCache",

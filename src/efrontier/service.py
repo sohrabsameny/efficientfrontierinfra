@@ -280,6 +280,17 @@ def create_app(workspace: Workspace | None = None) -> FastAPI:
             return HTMLResponse(atlas_html(result, plotlyjs="cdn"))
         return result.to_dict()
 
+    @app.get("/fx/{base}", dependencies=[Depends(auth)])
+    def fx(base: Literal["USD", "CNY", "JPY", "EUR", "GBP"], years: float = Query(25, gt=0, le=40),
+           end: date | None = None):
+        """Units of ``base`` per unit of each other base currency, daily."""
+        from .data import FxRates
+
+        w = ws()
+        table = FxRates(w.sources.get("yahoo"), w.cache).table(base, years, end)
+        return {"base": base, "dates": [d.date().isoformat() for d in table.index],
+                "rates": {c: [None if v != v else round(float(v), 8) for v in table[c]] for c in table.columns}}
+
     @app.get("/methods", dependencies=[Depends(auth)])
     def methods_list():
         from .methods import describe

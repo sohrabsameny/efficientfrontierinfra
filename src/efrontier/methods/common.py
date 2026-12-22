@@ -3,8 +3,8 @@ metrics, the deflated Sharpe ratio of a method's gain over its benchmark, and a 
 
 * **Prices.** Daily closes of the chosen assets on the dates they all trade (a crypto asset's weekend
   moves fold into Monday's return), converted to the run's base currency.
-* **Cash** earns the 3-month Treasury bill rate (FRED ``DTB3``) day by day, or the run's fixed
-  risk-free rate when FRED is out of reach.
+* **Cash** earns the short-term rate of the base currency (for US dollars the 3-month Treasury bill,
+  FRED ``DTB3``) over the calendar days between prices, or the run's fixed risk-free rate.
 * **Trading.** A decision uses prices up to the close of its decision day and is traded at that close
   (one day later with a delay), so it earns returns from the next day on. Every trade pays a one-way cost
   on the weight that changes hands; weights drift with prices between trades.
@@ -22,13 +22,13 @@ from typing import Callable, Mapping, Sequence
 import numpy as np
 import pandas as pd
 
+from ..data.fx import cash_rates
 from ..dsr import _ndtr, expected_max, sample_moments
 from ..errors import EfrontierError, InputError
 from ..estimation import align_prices, ledoit_wolf_constant_correlation
 from ..model import Constraints
 
 DAYS = 252  # trading days a year on the common calendar
-TBILL = "DTB3"
 
 Progress = Callable[[str], None]
 
@@ -84,25 +84,39 @@ class MarketData:
                           self.names, self.rf_source, self.constraints, list(self.notes))
 
 
-def daily_rf(workspace, index: pd.DatetimeIndex, fixed: float) -> tuple[pd.Series, str, list[str]]:
-    """Daily cash returns on ``index`` from the 3-month T-bill rate, or ``fixed`` when FRED is out of reach."""
+def per_year(index: pd.DatetimeIndex) -> float:
+    """Trading days a year on these dates: about 252 on one exchange, fewer when several with different
+    holidays (say Tokyo, Shanghai and New York) must all be open."""
+    span = (index[-1] - index[0]).days / 365.25 if len(index) > 1 else 0.0
+    return (len(index) - 1) / span if len(index) >= 60 and span > 0 else float(DAYS)
+
+
+def accrue(rate: pd.Series | float, dates: pd.DatetimeIndex) -> pd.Series:
+    """Interest at ``rate`` a year between consecutive ``dates``, by calendar days, dated at the later one."""
+    days = pd.Series(dates[1:] - dates[:-1], dates[1:]).dt.days
+    return days * (rate if np.isscalar(rate) else rate.reindex(dates[1:])) / 365.25
+
+
+def daily_rf(workspace, dates: pd.DatetimeIndex, fixed: float,
+             base: str | None = "USD") -> tuple[pd.Series, str, list[str]]:
+    """Cash returns between ``dates`` from the short-term rate of the base currency (the 3-month T-bill for
+    US dollars), or from ``fixed`` when there is none."""
     try:
-        bills = workspace.cache.get(workspace.source("fred"), TBILL, index[0].date() - timedelta(days=15),
-                                    index[-1].date()).prices
-        rate = bills.reindex(index.union(bills.index)).sort_index().ffill().reindex(index) / 100.0
-        rate = rate.bfill().fillna(fixed)
-        return rate / DAYS, "3-month T-bill (FRED DTB3), day by day", []
+        rates, label = cash_rates(workspace, base, dates[0].date() - timedelta(days=15), dates[-1].date())
+        rate = rates.reindex(dates.union(rates.index)).sort_index().ffill().reindex(dates)
+        return accrue(rate.bfill().fillna(fixed), dates), f"{label}, day by day", []
     except EfrontierError as exc:
-        return (pd.Series(fixed / DAYS, index), f"fixed {fixed:.2%}",
-                [f"the 3-month T-bill rate could not be fetched ({exc}); cash earns the fixed {fixed:.2%} a year"])
+        what = "3-month T-bill" if (base or "USD") == "USD" else f"short-term {base}"
+        return (accrue(fixed, dates), f"fixed {fixed:.2%}",
+                [f"the {what} rate could not be fetched ({exc}); cash earns the fixed {fixed:.2%} a year"])
 
 
 def load_market(config, workspace, years: float, end: date | None = None, progress: Progress = _quiet,
                 cash: str = "tbill") -> MarketData:
     """Daily prices of ``config``'s assets for the last ``years`` up to ``end``, cash returns and limits.
 
-    Cash earns the 3-month T-bill rate day by day (``cash="tbill"``, falling back to the config's risk-free
-    rate when FRED is out of reach) or the config's risk-free rate throughout (``cash="fixed"``)."""
+    Cash earns the short-term rate of the base currency (``cash="tbill"``: the 3-month T-bill for US dollars,
+    see ``efrontier.data.fx``; the config's risk-free rate where there is none) or the config's risk-free rate throughout (``cash="fixed"``)."""
     if cash not in ("tbill", "fixed"):
         raise InputError(f"cash must be 'tbill' or 'fixed', not '{cash}'")
     if not 0 < years <= 60:
@@ -129,9 +143,9 @@ def load_market(config, workspace, years: float, end: date | None = None, progre
     constraints, notes = _constraints(config, keys, key_of)
     fixed = float(config.risk_free_rate or 0.0)
     if cash == "fixed":
-        rf, rf_source, rf_notes = pd.Series(fixed / DAYS, frame.index[1:]), f"fixed {fixed:.2%}", []
+        rf, rf_source, rf_notes = accrue(fixed, frame.index), f"fixed {fixed:.2%}", []
     else:
-        rf, rf_source, rf_notes = daily_rf(workspace, frame.index[1:], fixed)
+        rf, rf_source, rf_notes = daily_rf(workspace, frame.index, fixed, config.data.base_currency)
     return MarketData(frame, rf, {k: names.get(k, k) for k in keys}, rf_source, constraints,
                       [*warnings, *notes, *rf_notes])
 
@@ -185,10 +199,10 @@ class Backtest:
     targets: pd.DataFrame  # the weights traded to, one row per trade (index: first day they earn)
 
     def cost_per_year(self) -> float:
-        return float(self.cost.sum() / max(len(self.cost) / DAYS, 1e-9))
+        return float(self.cost.sum() / max(len(self.cost) / per_year(self.cost.index), 1e-9))
 
     def turnover_per_year(self) -> float:
-        return float(self.turnover.sum() / max(len(self.turnover) / DAYS, 1e-9))
+        return float(self.turnover.sum() / max(len(self.turnover) / per_year(self.turnover.index), 1e-9))
 
 
 def simulate(returns: pd.DataFrame, rf: pd.Series, targets: Mapping[int, np.ndarray], costs: np.ndarray,
@@ -252,14 +266,15 @@ def metrics(r: pd.Series, rf: pd.Series, bt: Backtest | None = None) -> dict:
     if len(r) < 2:
         return {}
     growth = (1.0 + r).cumprod()
-    years = len(r) / DAYS
+    ppy = per_year(r.index)
+    years = len(r) / ppy
     final = float(growth.iloc[-1])
     excess = r - rf.reindex(r.index).fillna(0.0)
     sd = float(excess.std(ddof=1))
     out = {
         "cagr": final ** (1.0 / years) - 1.0 if final > 0 else -1.0,
-        "volatility": float(r.std(ddof=1) * math.sqrt(DAYS)),
-        "sharpe": float(excess.mean() / sd * math.sqrt(DAYS)) if sd > 0 else None,
+        "volatility": float(r.std(ddof=1) * math.sqrt(ppy)),
+        "sharpe": float(excess.mean() / sd * math.sqrt(ppy)) if sd > 0 else None,
         "max_drawdown": float((growth / growth.cummax() - 1.0).min()),
         "years": years,
         "final_growth": final,
@@ -272,13 +287,14 @@ def metrics(r: pd.Series, rf: pd.Series, bt: Backtest | None = None) -> dict:
 
 def gain_test(r: pd.Series, bench: pd.Series, trials: int = 1, confidence: float = 0.95) -> dict:
     """The gain of ``r`` over ``bench``: return a year, tracking error, information ratio and its DSR."""
-    a = (r - bench.reindex(r.index)).dropna().to_numpy(dtype=float)
+    diff = (r - bench.reindex(r.index)).dropna()
+    a, ppy = diff.to_numpy(dtype=float), per_year(diff.index)
     t = len(a)
     if t < 30:
         return {"trials": int(trials)}
     sr, g3, g4 = (float(v[0]) for v in sample_moments(a[:, None]))
-    out = {"active_return": float(a.mean() * DAYS), "tracking_error": float(a.std(ddof=1) * math.sqrt(DAYS)),
-           "information_ratio": sr * math.sqrt(DAYS) if math.isfinite(sr) else None, "trials": int(trials),
+    out = {"active_return": float(a.mean() * ppy), "tracking_error": float(a.std(ddof=1) * math.sqrt(ppy)),
+           "information_ratio": sr * math.sqrt(ppy) if math.isfinite(sr) else None, "trials": int(trials),
            "observations": t, "confidence": confidence}
     if math.isfinite(sr):
         sr0 = math.sqrt(1.0 / (t - 1.0)) * expected_max(max(1.0, float(trials)))

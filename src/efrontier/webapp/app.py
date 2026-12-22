@@ -51,6 +51,7 @@ def main() -> None:
         "Assets": [
             st.Page(page_path("add_assets"), title="Add assets", icon=":material/add_circle:"),
             st.Page(page_path("library"), title="Your assets", icon=":material/inventory_2:"),
+            st.Page(page_path("currencies"), title="Exchange rates", icon=":material/currency_exchange:"),
         ],
         "Help": [
             st.Page(page_path("guide"), title="Guide", icon=":material/menu_book:"),

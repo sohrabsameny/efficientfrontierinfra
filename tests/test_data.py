@@ -12,6 +12,7 @@ from efrontier.data.base import DataSource, PriceSeries, utc_today
 from efrontier.data.cache import PriceCache
 from efrontier.data.csv_source import CSVSource
 from efrontier.data.currency import CurrencyConverter, apply_fx, normalise_currency
+from efrontier.data.fx import shipped_usd_per
 from efrontier.errors import DataUnavailableError, InputError
 
 
@@ -107,9 +108,9 @@ def test_converter_uses_fx_series(tmp_path):
     raw = FakeYahoo().fetch("VWRL.L").prices
     out, iso, notes = conv.to_base(raw, "GBp")
     assert iso == "GBP"
-    assert any("GBPUSD=X" in n for n in notes)
-    fx = FakeYahoo().fetch("GBPUSD=X").prices
-    d = out.index[100]
+    assert any("from GBP to USD" in n for n in notes)
+    fx = shipped_usd_per("GBP")
+    d = out.index.intersection(fx.index)[100]
     assert out[d] == pytest.approx(raw[d] * 0.01 * fx[d])
     same, iso2, _ = conv.to_base(raw, "USD")
     assert iso2 == "USD" and same.equals(raw)

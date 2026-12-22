@@ -54,7 +54,7 @@ def test_prices_run_writes_versioned_outputs(workspace, tmp_path):
     assert [a.how for a in res.assets] == ["registry", "registry", "registry", "registry", "explicit"]
     sap = res.assets[-1].spec
     assert sap.name == "SAP SE" and sap.currency == "EUR"
-    assert any("EURUSD=X" in n for n in res.data_notes["SAP.DE"])
+    assert any("from EUR to USD" in n for n in res.data_notes["SAP.DE"])
     for p in res.frontier.efficient + [res.frontier.tangency]:
         assert p.weights[3] <= 0.2 + 1e-7
         assert p.weights[0] + p.weights[4] <= 0.6 + 1e-7

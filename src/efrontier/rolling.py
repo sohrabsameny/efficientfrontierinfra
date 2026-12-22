@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 from .config import RunConfig
+from .data.fx import cash_rates
 from .dsr import DSRSettings
 from .dsr import compute as compute_dsr
 from .errors import EfrontierError, InputError
@@ -36,7 +37,6 @@ from .estimation import EstimationSettings, estimate_inputs
 from .model import Constraints, GroupConstraint
 from .optimize import compute_frontier
 
-TBILL = "DTB3"
 GRACE_DAYS = 31
 MAX_WINDOWS = 60
 MAX_POINTS = 40  # frontier points per window: the DSR search does not need the full curve
@@ -165,6 +165,7 @@ class RollingResult:
     windows: list[WindowResult]
     rf_source: str
     warnings: list[str] = field(default_factory=list)
+    base_currency: str | None = "USD"
 
     @property
     def computed(self) -> list[WindowResult]:
@@ -231,6 +232,7 @@ class RollingResult:
             "assets": list(self.assets), "names": dict(self.names),
             "settings": {"years": s.years, "step": s.step, "depth": s.depth, "risk_free_rate": s.rf},
             "confidence": self.confidence, "risk_free_rate_source": self.rf_source,
+            "base_currency": self.base_currency,
             "windows": [w.to_dict() for w in self.windows], "change": [_finite(t) for t in self.turnover()],
             "leads": self.leads(), "average_weights": {k: _finite(v) for k, v in self.average_weights().items()},
             "summary": self.summary(), "warnings": list(self.warnings),
@@ -254,7 +256,7 @@ class RollingResult:
         for w in windows:
             w.monthly = settings.monthly_labels
         return cls(tuple(d["assets"]), dict(d["names"]), settings, float(d["confidence"]), windows,
-                   d["risk_free_rate_source"], list(d.get("warnings") or []))
+                   d["risk_free_rate_source"], list(d.get("warnings") or []), d.get("base_currency", "USD"))
 
 
 # --------------------------------------------------------------------------- computation
@@ -296,24 +298,26 @@ def _constraints(config: RunConfig, keys: Sequence[str], key_of: Callable[[str],
 
 
 def _tbill_rates(workspace, windows: Sequence[tuple[date, date]], fixed: float,
-                 monthly: bool = False) -> tuple[list[float], str, list[str]]:
-    """Each window's average 3-month T-bill rate, or the fixed rate everywhere if FRED is out of reach."""
+                 monthly: bool = False, base: str | None = "USD") -> tuple[list[float], str, list[str]]:
+    """Each window's average short-term rate in the base currency (the 3-month T-bill for US dollars), or
+    the fixed rate everywhere when there is none."""
+    what = "3-month T-bill" if (base or "USD") == "USD" else f"short-term {base}"
     first, last = windows[0][0], windows[-1][1]
     try:
-        bills = workspace.cache.get(workspace.source("fred"), TBILL, first - timedelta(days=10), last).prices / 100.0
+        bills, label = cash_rates(workspace, base, first - timedelta(days=10), last)
     except EfrontierError as exc:
         return ([fixed] * len(windows), f"fixed {fixed:.2%}",
-                [f"the 3-month T-bill rate could not be fetched ({exc}); every window uses the fixed risk-free "
+                [f"the {what} rate could not be fetched ({exc}); every window uses the fixed risk-free "
                  f"rate of {fixed:.2%}"])
     rates, notes = [], []
     for start, end in windows:
         inside = bills[(bills.index >= pd.Timestamp(start)) & (bills.index <= pd.Timestamp(end))]
         if inside.empty:
             rates.append(fixed)
-            notes.append(f"no T-bill rate for {window_label(start, end, monthly)}; the fixed {fixed:.2%} is used there")
+            notes.append(f"no {what} rate for {window_label(start, end, monthly)}; the fixed {fixed:.2%} is used there")
         else:
             rates.append(float(inside.mean()))
-    return rates, "3-month T-bill (FRED DTB3), averaged over each window", notes
+    return rates, f"{label}, averaged over each window", notes
 
 
 def rolling_dsr(
@@ -348,7 +352,8 @@ def rolling_dsr(
                                        base_currency=config.data.base_currency, refresh=config.data.refresh)
     fixed = float(config.risk_free_rate or 0.0)
     if settings.rf == "tbill":
-        rates, rf_source, warnings = _tbill_rates(workspace, bounds, fixed, settings.monthly_labels)
+        rates, rf_source, warnings = _tbill_rates(workspace, bounds, fixed, settings.monthly_labels,
+                                                  config.data.base_currency)
     else:
         rates, rf_source, warnings = [fixed] * len(bounds), f"fixed {fixed:.2%}", []
     e = config.estimation
@@ -392,4 +397,4 @@ def rolling_dsr(
     if progress is not None:
         progress(len(bounds), len(bounds), "done")
     return RollingResult(keys, {k: names.get(k, k) for k in keys}, settings, dsr_settings.confidence, windows,
-                         rf_source, warnings)
+                         rf_source, warnings, config.data.base_currency)

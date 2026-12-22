@@ -166,7 +166,8 @@ class LLMConfig(_Strict):
 
 
 class DataConfig(_Strict):
-    base_currency: str | None = Field(default="USD", description="Convert all prices to this currency; null keeps quotes as they are")
+    base_currency: str | None = Field(default="USD", description="Convert all prices to this currency: USD, CNY, JPY, EUR or GBP "
+                                      "(others work if Yahoo has their dollar rate); null keeps quotes as they are")
     cache_ttl_hours: float = Field(default=12.0, ge=0)
     refresh: bool = False
 

@@ -32,6 +32,7 @@ import pandas as pd
 from ..errors import InputError
 from .common import (
     DAYS,
+    per_year,
     MarketData,
     MethodResult,
     costs_vector,
@@ -282,7 +283,7 @@ def run(market: MarketData, settings: RegimeSettings | None = None, weights: dic
         last = m.index[m.ne(m.shift())][-1] if switches else m.index[0]
         rows.append({
             "asset": a, "name": market.names.get(a, a), "regime": "bull" if m.iloc[-1] >= 0.5 else "bear",
-            "since": last.date(), "bull_share": float(m.mean()), "switches_per_year": switches / (len(m) / DAYS),
+            "since": last.date(), "bull_share": float(m.mean()), "switches_per_year": switches / (len(m) / per_year(m.index)),
             "rule_cagr": rm.get("cagr"), "hold_cagr": hm.get("cagr"), "rule_sharpe": rm.get("sharpe"),
             "hold_sharpe": hm.get("sharpe"), "rule_max_drawdown": rm.get("max_drawdown"),
             "hold_max_drawdown": hm.get("max_drawdown"),

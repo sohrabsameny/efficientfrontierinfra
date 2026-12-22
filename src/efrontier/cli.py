@@ -696,6 +696,33 @@ def _add_output_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--json", action="store_true", help="print the JSON report instead of a summary")
 
 
+CURRENCY_HELP = ("base currency every price is converted to: USD (default), CNY, JPY, EUR or GBP; "
+                 "'none' skips conversion")
+
+
+def cmd_fx(args) -> int:
+    from .data import BASE_CURRENCIES, FxRates
+
+    ws = _workspace(args)
+    rates = FxRates(ws.sources.get("yahoo"), ws.cache)
+    base = args.base.upper()
+    table = rates.table(base, args.years, args.end)
+    if table.empty:
+        raise InputError("no exchange rates in that window")
+    frame = rates.all_pairs(args.years, args.end) if args.all else table.rename(columns=lambda c: f"{c}{base}")
+    out = Path(args.out or "runs")
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"fx_{'all' if args.all else base}_{table.index[-1].date().isoformat()}_v{__version__}.csv"
+    frame.to_csv(path, date_format="%Y-%m-%d", float_format="%.8g")
+    print(f"\nExchange rates in {BASE_CURRENCIES[base]} ({base}), {table.index[0].date()} to {table.index[-1].date()}\n")
+    for c in table.columns:
+        s = table[c].dropna()
+        print(f"  1 {c} = {s.iloc[-1]:.6g} {base}   {s.iloc[-1] / s.iloc[0] - 1:+.1%} since {s.index[0].date()}, "
+              f"low {s.min():.6g}, high {s.max():.6g}")
+    print(f"\n  wrote {path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="efrontier", description="Efficient frontier infrastructure")
     parser.add_argument("--version", action="version", version=f"efrontier {__version__}")
@@ -725,7 +752,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-weight", type=float, help="cap on each asset's weight")
     p.add_argument("--points", type=int, default=100)
     p.add_argument("--compare", action="store_true", help="overlay the unconstrained frontier")
-    p.add_argument("--currency", default="USD", help="base currency, or 'none' to skip conversion")
+    p.add_argument("--currency", default="USD", help=CURRENCY_HELP)
     _add_dsr_args(p)
     _add_dro_args(p)
     _add_output_args(p)
@@ -740,16 +767,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--years", type=float, default=25.0, help="how far back the oldest window starts (default 25)")
     p.add_argument("--end", type=date.fromisoformat, help="end of the newest window (default today)")
     p.add_argument("--rf", default="tbill",
-                   help="'tbill' (each window's average 3-month T-bill rate from FRED, the default) or a fixed "
+                   help="'tbill' (each window's average short-term rate in the base currency, the 3-month T-bill for "
+                        "USD; the default) or a fixed "
                         "annualised rate such as 0.04")
     p.add_argument("--fixed-rf", type=float, default=0.04,
-                   help="the rate used where the T-bill rate is missing (default 0.04)")
+                   help="the rate used where the short-term rate is missing (default 0.04)")
     p.add_argument("--frequency", choices=["daily", "weekly", "monthly"], default="daily")
     p.add_argument("--mean", choices=["historical", "ewma"], default="historical")
     p.add_argument("--covariance", choices=["sample", "ledoit_wolf", "ewma"], default="ledoit_wolf")
     p.add_argument("--short", action="store_true", help="allow short selling")
     p.add_argument("--max-weight", type=float, help="cap on each asset's weight")
-    p.add_argument("--currency", default="USD", help="base currency, or 'none' to skip conversion")
+    p.add_argument("--currency", default="USD", help=CURRENCY_HELP)
     g = p.add_argument_group("deflated Sharpe ratio")
     g.add_argument("--dsr-sr0", choices=["simulated", "assets", "effective_assets"])
     g.add_argument("--dsr-trials", type=float, metavar="N")
@@ -772,10 +800,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--years", type=float, help="history to use (default: each method's own, 10 to 20 years)")
     p.add_argument("--end", type=date.fromisoformat, help="last date (default today)")
     p.add_argument("--rf", default="tbill",
-                   help="cash: 'tbill' (the 3-month T-bill rate day by day from FRED, the default) or a fixed "
+                   help="cash: 'tbill' (the short-term rate of the base currency day by day, the 3-month T-bill for "
+                        "USD; the default) or a fixed "
                         "annualised rate such as 0.04")
     p.add_argument("--fixed-rf", type=float, default=0.04,
-                   help="the rate used where the T-bill rate is missing (default 0.04)")
+                   help="the rate used where the short-term rate is missing (default 0.04)")
     p.add_argument("--cost-bp", type=float, help="one-way trading cost in basis points (default 10)")
     p.add_argument("--weights", metavar="A=W,B=W", help="base portfolio for regimes, taxloss, diversity and signatures "
                                                        "(default equal weight); keys as the registry names them")
@@ -783,11 +812,20 @@ def build_parser() -> argparse.ArgumentParser:
                    help="a method setting, repeatable: --set penalty=25, --set diversity.p=-0.5, "
                         "--set dfl.lookbacks=252,63, --set diversity.caps=SPY:50,AGG:20")
     p.add_argument("--max-weight", type=float, help="cap on each asset's weight")
-    p.add_argument("--currency", default="USD", help="base currency, or 'none' to skip conversion")
+    p.add_argument("--currency", default="USD", help=CURRENCY_HELP)
     p.add_argument("--out", help="output folder (default ./runs)")
     p.add_argument("--refresh", action="store_true", help="ignore the price cache")
     p.add_argument("--json", action="store_true", help="print the JSON result instead of a summary")
     p.set_defaults(func=cmd_methods)
+
+    p = sub.add_parser("fx", help="history of the exchange rates between USD, CNY, JPY, EUR and GBP")
+    p.add_argument("base", type=str.upper, choices=["USD", "CNY", "JPY", "EUR", "GBP"],
+                   help="the currency the others are priced in")
+    p.add_argument("--years", type=float, default=25.0, help="history in years (default 25)")
+    p.add_argument("--end", type=date.fromisoformat, help="last date (default today)")
+    p.add_argument("--all", action="store_true", help="write all 20 conversions, not only those into the base")
+    p.add_argument("--out", help="output folder (default ./runs)")
+    p.set_defaults(func=cmd_fx)
 
     p = sub.add_parser("assets", help="manage the asset registry")
     asub = p.add_subparsers(dest="assets_cmd", required=True)

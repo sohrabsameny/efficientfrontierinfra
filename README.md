@@ -1,4 +1,4 @@
-# efrontier v0.11: efficient frontier infrastructure
+# efrontier v0.12: efficient frontier infrastructure
 
 [![tests](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml/badge.svg)](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml)
 
@@ -14,7 +14,9 @@ also follows the highest-DSR portfolio **through time**: the same search in roll
 up to 25 years or more, shown as one interactive atlas. Beside the frontier, **six methods** from
 recent research (jump-model regimes, tax-loss harvesting, a trading-cost term, decision-focused
 forecasts, diversity weighting and signature portfolios) are each backtested after trading costs
-against a benchmark of their own, with a deflated Sharpe test of the gain.
+against a benchmark of their own, with a deflated Sharpe test of the gain. Everything can be computed
+in **US dollars, Chinese yuan, Japanese yen, euros or British pounds**, whatever currency an asset
+trades in.
 
 New assets can also be described in plain words ("Emaar Properties", "the Arbitrum token"): with a
 Claude or OpenRouter key, an LLM agent identifies the instrument and the data source. Prices always
@@ -44,7 +46,7 @@ Run it locally with `efrontier web`, or deploy it on Streamlit Community Cloud (
   risk aversion or your own weights) and downloads (HTML report, CSV tables, JSON, YAML
   configuration, PNG charts).
 * **Through time**: the maximum-DSR portfolio in rolling windows of 6 months, 1 year or longer
-  (by default 24 two-year windows, a year apart, back 25 years), each with its own 3-month T-bill
+  (by default 24 two-year windows, a year apart, back 25 years), each with its own short-term
   rate. One interactive atlas shows the weights of every window as a river of ribbons and as one
   curve per asset, the DSR of each window's mix against the confidence line, what was bought and
   sold between windows, the risk-free rate, which assets had prices in each window, the mix's path
@@ -52,6 +54,8 @@ Run it locally with `efrontier web`, or deploy it on Streamlit Community Cloud (
   windows; Play walks through the windows. Below it, any window's details, every window as a
   table, and downloads (interactive HTML, CSV, JSON).
 * **Direct inputs**: a frontier from expected returns, volatilities and correlations you type in.
+* **Exchange rates**: every conversion between the five base currencies, daily since 1986 (the euro
+  since 1999), with a chart, today's table, each currency's short-term rate and CSV downloads.
 * **Methods**: six pages, one per method, each with its settings, a growth chart against its
   benchmark, its statistics, its own charts, how to read it and the published evidence, and
   downloads (JSON, CSV):
@@ -111,7 +115,7 @@ efrontier frontier SPY AGG GLD BTC --rf 0.04 --frequency weekly --dsr-trials 20 
 # Worst case over a Wasserstein ball of your own radius (0.1 median asset volatilities a period), CVaR 90%
 efrontier frontier SPY AGG GLD BTC --rf 0.04 --frequency weekly --dro-radius 0.1 --dro-cvar 0.9
 
-# The maximum-DSR mix in 24 two-year windows back 25 years, each with its own T-bill rate
+# The maximum-DSR mix in 24 two-year windows back 25 years, each with its own short-term rate
 efrontier rolling SPY AGG GLD --window 2 --step 1 --years 25
 
 # Six-month windows, six months apart, over the last 10 years (daily returns: about 126 per window)
@@ -120,6 +124,10 @@ efrontier rolling SPY AGG GLD --window 0.5 --step 0.5 --years 10
 # The six methods: one, or all of them with a base portfolio and settings of your own
 efrontier methods costs SPY AGG GLD --cost-bp 15 --set multiplier=10
 efrontier methods all SPY AGG GLD EEM --weights SPY=0.4,AGG=0.3,GLD=0.2,EEM=0.1 --set regimes.penalty=25
+
+# The same frontier for an investor who counts in yuan, and the exchange rates behind it
+efrontier frontier AAPL TOPIX FTSE100 CSI300 --currency CNY
+efrontier fx CNY --all
 
 # Full configurations (see configs/)
 efrontier run configs/example_long_only.yaml
@@ -131,18 +139,18 @@ Each run writes a timestamped folder under `runs/` (the version is in every file
 
 | File | Content |
 | --- | --- |
-| `frontier_v0.11.html` | Interactive report with every chart and table (light and dark themes, works offline) |
-| `frontier_v0.11.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
-| `dsr_v0.11.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
-| `dro_v0.11.png`, `robust_frontier_v0.11.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
-| `weights_v0.11.png`, `risk_v0.11.png` | Weights and risk contributions along the efficient frontier |
-| `correlation_v0.11.png` | Correlation heatmap |
-| `history_v0.11.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
-| `frontier_points_v0.11.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
-| `portfolios_v0.11.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
-| `dro_path_v0.11.csv`, `robust_frontier_v0.11.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
-| `asset_inputs_v0.11.csv`, `correlation_v0.11.csv`, `growth_v0.11.csv` | Inputs and statistics per asset, correlations, growth paths |
-| `report_v0.11.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
+| `frontier_v0.12.html` | Interactive report with every chart and table (light and dark themes, works offline) |
+| `frontier_v0.12.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
+| `dsr_v0.12.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
+| `dro_v0.12.png`, `robust_frontier_v0.12.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
+| `weights_v0.12.png`, `risk_v0.12.png` | Weights and risk contributions along the efficient frontier |
+| `correlation_v0.12.png` | Correlation heatmap |
+| `history_v0.12.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
+| `frontier_points_v0.12.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
+| `portfolios_v0.12.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
+| `dro_path_v0.12.csv`, `robust_frontier_v0.12.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
+| `asset_inputs_v0.12.csv`, `correlation_v0.12.csv`, `growth_v0.12.csv` | Inputs and statistics per asset, correlations, growth paths |
+| `report_v0.12.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
 
 ## Your own data
 
@@ -178,22 +186,22 @@ days on the free tier), **FRED**, the St. Louis Fed's database (official series 
 Brent spot price and the Case-Shiller home price index; through the official FRED API when
 `FRED_API_KEY` holds a free key, otherwise through FRED's public download, which often does not
 answer cloud servers), **synthetic** assets (a fixed yearly growth, exact, or held as notes valued
-against Treasury yields), **CSV** files and **your own data**. All prices are converted to `data.base_currency` (USD by default) with Yahoo FX
-rates.
+against Treasury yields), **CSV** files and **your own data**. All prices are converted to `data.base_currency` (USD by default; CNY, JPY, EUR or GBP)
+at each day's exchange rate: Federal Reserve rates shipped with the package, then Yahoo's for the newest days.
 
 Ready in the asset list, grouped by category (the web app filters by it; `efrontier assets
 list` prints it):
 
 | Category | Assets |
 | --- | --- |
-| Equities | SPY, QQQ, IWM, EFA, EEM and large US stocks |
-| Bonds and cash | AGG, BIL (T-bills), SHY, IEF, TLT, EDV; `USD6`, a US dollar unit compounding 6% a year; `USD6MTM`, the same 6% held as 2-year notes and valued against the 2-year Treasury yield; `JAAA`, a real fund close to USD6 (AAA CLOs, since 2020) |
+| Equities | SPY, QQQ, IWM, EFA, EEM and large US stocks; in pounds `FTSE100`, `HSBA.L`, `AZN.L`, `BP.L`; in yen `TOPIX`, `TOYOTA.T`, `SONY.T`, `NTT.T`; in euros `EURO50`, `SAP.DE`, `SIE.DE`, `MC.PA`; in yuan `CSI300`, `MOUTAI.SS`, `CMB.SS`, `PINGAN.SS` |
+| Bonds and cash | AGG, BIL (T-bills), SHY, IEF, TLT, EDV; `USD6`, a US dollar unit compounding 6% a year; `USD6MTM`, the same 6% held as 2-year notes and valued against the 2-year Treasury yield; `JAAA`, a real fund close to USD6 (AAA CLOs, since 2020); local government bond funds `GILTS` (GBP), `JPBONDS` (JPY), `EURBONDS` (EUR), `CNBONDS` (CNY) |
 | Real estate | VNQ, IYR, RWO, VNQI and the Case-Shiller US home price index (monthly) |
 | Commodities | gold and silver spot (COMEX front-month, since 2000), GLD, Brent spot (EIA via FRED, since 1987), WTI, wheat, DBC; `GOLD12` and `GOLD9`, gold funds paying 12% and 9% a year in gold |
 | Crypto | BTC, ETH, SOL, ARB |
 
 The synthetic assets start on 30 August 2000 at one ounce of gold or one dollar. `USD6` has no
-risk at all; `USD6MTM` keeps its 6% at every maturity but falls when Treasury yields rise, as a
+risk at all for a dollar investor (in another base currency it carries the exchange rate's); `USD6MTM` keeps its 6% at every maturity but falls when Treasury yields rise, as a
 real 2-year note would; `JAAA` adds what a real issuer carries, credit and liquidity risk.
 Every asset has a category (what it is exposed to) and a type (stock, ETF, futures, FRED series,
 synthetic, your data). Your own assets take their category from the asset class unless you
@@ -303,6 +311,7 @@ curl -s 'localhost:8000/frontier?format=png&chart=risk' -H 'content-type: applic
 | --- | --- |
 | `POST /frontier?format=json\|html\|png&chart=frontier\|weights\|risk\|correlation\|history\|dsr\|dro\|robust_frontier` | Run a configuration (same schema as the YAML files) |
 | `POST /rolling?format=json\|html` | The maximum-DSR portfolio in rolling windows: `{"config": {...}, "window_years": 2, "step_years": 1, "span_years": 25, "risk_free_rate": "tbill"}` |
+| `GET /fx/{USD\|CNY\|JPY\|EUR\|GBP}?years=25` | Daily exchange rates of the other four currencies in that one |
 | `GET /methods` | The six methods with their settings, defaults and evidence |
 | `POST /methods/{regimes\|taxloss\|costs\|dfl\|diversity\|signatures\|all}` | Run one method, or all six: `{"config": {...}, "settings": {"penalty": 25}, "weights": {"SPY": 0.6, "AGG": 0.4}, "risk_free_rate": "tbill"}`; for `all`, `settings` holds one object per method |
 | `GET /assets`, `GET /assets/{key}`, `GET /assets/{key}/series` | Registry entries and price series |

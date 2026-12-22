@@ -13,7 +13,7 @@ from efrontier.optimize.portfolios import LABELS as REFERENCE_LABELS
 from efrontier.optimize.portfolios import REFERENCE
 from efrontier.webapp import components
 from efrontier.webapp.methods_ui import glance
-from efrontier.webapp.state import DEFAULT_ASSETS, compute, page_path, take_queued_assets, workspace
+from efrontier.webapp.state import DEFAULT_ASSETS, compute, currency_picker, follow_currency, page_path, take_queued_assets, workspace
 
 FREQUENCIES = {
     "weekly": "Weekly",
@@ -69,10 +69,10 @@ with st.expander("Assets by category", icon=":material/category:"):
     shown = [e for e in ordered if not chosen or e.category in chosen]
     st.dataframe(pd.DataFrame([{
         "category": e.category_label, "asset": e.key, "name": e.name, "type": e.instrument_type,
-        "source": e.source_ref, "yours": e.key in mine_keys,
+        "currency": e.currency or "", "source": e.source_ref, "yours": e.key in mine_keys,
     } for e in shown]), hide_index=True, column_config={
         "category": "Category", "asset": st.column_config.TextColumn("Asset", pinned=True), "name": "Name",
-        "type": "Type", "source": "Source", "yours": st.column_config.CheckboxColumn("Added by you"),
+        "type": "Type", "currency": "Priced in", "source": "Source", "yours": st.column_config.CheckboxColumn("Added by you"),
     }, alt="Assets by category")
 
 # ---- per-asset settings, kept between runs
@@ -103,6 +103,9 @@ def _blank(v) -> bool:
     return v is None or (isinstance(v, float) and math.isnan(v))
 
 
+base_ccy = currency_picker()
+follow_currency("set_rf")
+
 with st.form("frontier_settings"):
     c1, c2, c3 = st.columns(3, gap="large")
     with c1:
@@ -111,8 +114,6 @@ with st.form("frontier_settings"):
         frequency = st.selectbox("Return frequency", list(FREQUENCIES), format_func=FREQUENCIES.get, key="set_freq",
                                  persist_state="session",
                                  help="Weekly is a good default. Use monthly or auto when your own data is monthly.")
-        base_ccy = st.text_input("Base currency", "USD", key="set_ccy", persist_state="session", max_chars=3,
-                                 help="All prices are converted to this currency. Leave empty to keep each quote as is.")
     with c2:
         rf_pct = st.number_input("Risk-free rate (% a year)", value=4.0, step=0.25, format="%.2f", key="set_rf",
                                  persist_state="session", help="For the Sharpe ratio, the maximum-Sharpe portfolio "
@@ -297,7 +298,7 @@ def _build_config() -> dict:
                     "risk_aversion": dro_rho, "cvar_level": dro_level / 100, "folds": dro_folds,
                     "robust_frontier": robust_on},
         },
-        "data": {"base_currency": base_ccy.strip().upper() or None},
+        "data": {"base_currency": base_ccy},
     }
     if max_w < 100:
         raw["constraints"]["default_bounds"] = [lo_default, hi_default]
@@ -317,8 +318,9 @@ if submitted:
 
 result = st.session_state.get("frontier_result")
 if result is not None:
-    if set(result.inputs.assets) != set(selected):
-        st.info("These results are for the assets computed last. Compute again to include your changes.",
+    if set(result.inputs.assets) != set(selected) or result.config.data.base_currency != base_ccy:
+        st.info("These results are for the assets and base currency computed last "
+                f"({result.config.data.base_currency}). Compute again to include your changes.",
                 icon=":material/history:")
     components.show_results(result, "frontier")
     st.divider()

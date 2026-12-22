@@ -1,12 +1,12 @@
 # How the frontier is computed
 
-efrontier v0.4. What each number and chart means, and where the estimates can mislead.
+What each number and chart means, and where the estimates can mislead.
 
 ## From prices to inputs
 
 1. **Prices.** Each asset's prices come from its source (Yahoo Finance, CoinGecko, Binance, a CSV
-   file or your own imported data) and are converted into the base currency with daily exchange
-   rates when the quote currency differs.
+   file or your own imported data) and are converted into the base currency (USD, CNY, JPY, EUR or
+   GBP) at each day's exchange rate when the quote currency differs; see *Base currency* below.
 2. **Window.** The history runs from the start date (or the number of years you chose) to the end
    date. Estimates use only the dates on which every chosen asset has a price.
 3. **Returns.** Prices are sampled at the end of each period (day, week, month or quarter) and
@@ -151,8 +151,8 @@ best mix in hindsight over that window, not a forecast.
   run into its second half; otherwise it is *not listed* there and the window is computed without
   it. A window needs two assets. A group limit that names an unlisted asset is left out of that
   window, with a note.
-* **Risk-free rate.** Each window's average 3-month Treasury bill rate (FRED `DTB3`, secondary
-  market), or one fixed rate. Over 25 years the bill rate ran from almost zero (2009-2015, 2020-2021)
+* **Risk-free rate.** Each window's average short-term rate in the base currency, for US dollars the
+  3-month Treasury bill (FRED `DTB3`, secondary market), or one fixed rate. Over 25 years the bill rate ran from almost zero (2009-2015, 2020-2021)
   to above 5%, and the maximum-Sharpe and maximum-DSR mixes move with it: in 2011-2013, with SPY,
   VBMFX and gold futures, the maximum-Sharpe mix was all SPY at a 4% rate but 37% SPY and 63% VBMFX
   at that window's actual 0.07%. If FRED cannot be reached, the fixed rate is used everywhere, with
@@ -242,8 +242,10 @@ and shows one card each. They share these rules:
 
 * **Prices and cash.** Daily prices on the dates all the assets share, over each method's own
   history (10 to 20 years by default, or as much as the assets share). Weight left out of the
-  assets sits in cash, which earns the 3-month Treasury bill rate day by day (FRED `DTB3`), or one
-  fixed rate.
+  assets sits in cash, which earns the short-term rate of the base currency (for US dollars the
+  3-month Treasury bill, FRED `DTB3`) over the calendar days between prices, or one fixed rate.
+  Yearly figures count the days the assets actually share: about 252 on one exchange, about 220 when
+  Tokyo, Shanghai, London and New York must all be open.
 * **Trades.** A decision taken at a day's close trades at that close and earns from the next day.
   Between trades the weights drift with prices. Each trade pays a cost of c|Δw| on every asset's
   weight change (c = 10 basis points one way by default), taken from the portfolio's value. Buying
@@ -340,6 +342,30 @@ after 36. **Move only** fits the same policy on the move alone, a momentum tilt;
 Reading them with care: each result is one path through one history, after costs you set, with
 every method's own defaults. A method that wins here can lose on other assets or years; look at the
 DSR, the strategies' drawdowns and how the gain builds up over time before trusting a headline.
+
+## Base currency
+
+Returns and risk depend on the currency you count in. For an investor in yuan, Apple's return is its
+dollar return compounded with the dollar's move against the yuan: (1 + r_asset)(1 + r_USD/CNY) − 1.
+A dollar T-bill, almost riskless in dollars, carries the full exchange-rate risk in yen.
+
+* **Rates.** The Federal Reserve's H.10 noon buying rates in New York, daily since 1986 for the yen,
+  pound and yuan and since 4 January 1999 for the euro, ship with the package; days after the last
+  shipped rate come from Yahoo Finance. Yahoo's own history is not used for the past because it has
+  bad ticks, up to 15% in December 2008. Every conversion goes through the US dollar, so all 20
+  directions agree with each other. A price takes its day's rate, or the latest one within the five
+  days before it. In euros, prices before 1999 are left out.
+* **Timing.** Exchanges close at different hours: Tokyo and Shanghai before London, London before New
+  York, and the exchange rate is New York's noon. Daily returns of assets from different markets
+  therefore look less correlated than they are; weekly returns hardly suffer.
+* **Cash and the risk-free rate.** Through time and the Methods pages use the base currency's own
+  short-term rate: 3-month Treasury bill (USD), 3-month interbank rate (CNY), overnight call rate
+  (JPY), overnight interbank rate and from October 2019 €STR (EUR), SONIA (GBP), from FRED. The
+  3-month rates sit slightly above overnight ones. The yen and yuan rates are monthly averages. On
+  the Frontier page, changing the currency sets the risk-free rate to its latest value; you can
+  change it.
+* **No hedging, no conversion costs.** Results assume you hold foreign assets unhedged and convert at
+  the quoted rate. The yuan was nearly fixed to the dollar until July 2005 and is managed since.
 
 ## Riskless and smoothed assets
 

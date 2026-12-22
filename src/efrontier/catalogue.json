@@ -75,6 +75,29 @@
       }
     },
     {
+      "key": "AZN.L",
+      "name": "AstraZeneca (London)",
+      "provider": "yahoo",
+      "symbol": "AZN.L",
+      "asset_class": "equity",
+      "category": "equities",
+      "currency": "GBp",
+      "aliases": [
+        "AstraZeneca"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 8592,
+          "first_date": "1993-05-21",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "GBp",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
       "key": "BIL",
       "name": "SPDR Bloomberg 1-3 Month T-Bill ETF",
       "provider": "yahoo",
@@ -97,6 +120,29 @@
           "frequency": "daily",
           "currency": "USD",
           "checked_on": "2026-12-15"
+        }
+      }
+    },
+    {
+      "key": "BP.L",
+      "name": "BP (London)",
+      "provider": "yahoo",
+      "symbol": "BP.L",
+      "asset_class": "equity",
+      "category": "equities",
+      "currency": "GBp",
+      "aliases": [
+        "British Petroleum"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 9866,
+          "first_date": "1988-07-01",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "GBp",
+          "checked_on": "2026-12-22"
         }
       }
     },
@@ -154,6 +200,76 @@
       }
     },
     {
+      "key": "CMB.SS",
+      "name": "China Merchants Bank (Shanghai)",
+      "provider": "yahoo",
+      "symbol": "600036.SS",
+      "asset_class": "equity",
+      "category": "equities",
+      "currency": "CNY",
+      "aliases": [
+        "China Merchants Bank"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 6069,
+          "first_date": "2002-04-09",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "CNY",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
+      "key": "CNBONDS",
+      "name": "Guotai SSE 5-Year Treasury Bond ETF (Shanghai)",
+      "provider": "yahoo",
+      "symbol": "511010.SS",
+      "asset_class": "etf",
+      "category": "bonds",
+      "currency": "CNY",
+      "aliases": [
+        "Chinese government bonds"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 3341,
+          "first_date": "2013-03-05",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "CNY",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
+      "key": "CSI300",
+      "name": "Huatai-PineBridge CSI 300 ETF (Shanghai)",
+      "provider": "yahoo",
+      "symbol": "510300.SS",
+      "asset_class": "etf",
+      "category": "equities",
+      "currency": "CNY",
+      "aliases": [
+        "CSI 300",
+        "Chinese A shares"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 3542,
+          "first_date": "2012-05-04",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "CNY",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
       "key": "EDV",
       "name": "Vanguard Extended Duration Treasury ETF",
       "provider": "yahoo",
@@ -180,6 +296,76 @@
       }
     },
     {
+      "key": "EURBONDS",
+      "name": "iShares Core Euro Government Bond ETF (Xetra)",
+      "provider": "yahoo",
+      "symbol": "EUNH.DE",
+      "asset_class": "etf",
+      "category": "bonds",
+      "currency": "EUR",
+      "aliases": [
+        "euro government bonds"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 4492,
+          "first_date": "2009-04-17",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "EUR",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
+      "key": "EURO50",
+      "name": "iShares Core EURO STOXX 50 ETF (Xetra)",
+      "provider": "yahoo",
+      "symbol": "EXW1.DE",
+      "asset_class": "etf",
+      "category": "equities",
+      "currency": "EUR",
+      "aliases": [
+        "Euro Stoxx 50"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 4818,
+          "first_date": "2008-01-02",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "EUR",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
+      "key": "FTSE100",
+      "name": "iShares Core FTSE 100 ETF (London)",
+      "provider": "yahoo",
+      "symbol": "ISF.L",
+      "asset_class": "etf",
+      "category": "equities",
+      "currency": "GBp",
+      "aliases": [
+        "FTSE 100",
+        "UK large caps"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 4539,
+          "first_date": "2009-01-02",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "GBp",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
       "key": "GE",
       "name": "GE Aerospace",
       "provider": "yahoo",
@@ -200,6 +386,30 @@
           "last_date": "2026-12-09",
           "currency": "USD",
           "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "GILTS",
+      "name": "iShares Core UK Gilts ETF (London)",
+      "provider": "yahoo",
+      "symbol": "IGLT.L",
+      "asset_class": "etf",
+      "category": "bonds",
+      "currency": "GBP",
+      "aliases": [
+        "UK gilts",
+        "UK government bonds"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 4793,
+          "first_date": "2008-01-02",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "GBP",
+          "checked_on": "2026-12-22"
         }
       }
     },
@@ -274,6 +484,29 @@
           "last_date": "2026-12-09",
           "currency": "USD",
           "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "HSBA.L",
+      "name": "HSBC Holdings (London)",
+      "provider": "yahoo",
+      "symbol": "HSBA.L",
+      "asset_class": "equity",
+      "category": "equities",
+      "currency": "GBp",
+      "aliases": [
+        "HSBC"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 9864,
+          "first_date": "1988-07-05",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "GBp",
+          "checked_on": "2026-12-22"
         }
       }
     },
@@ -400,6 +633,29 @@
       }
     },
     {
+      "key": "JPBONDS",
+      "name": "NEXT FUNDS Japan Bond NOMURA-BPI ETF (Tokyo)",
+      "provider": "yahoo",
+      "symbol": "2510.T",
+      "asset_class": "etf",
+      "category": "bonds",
+      "currency": "JPY",
+      "aliases": [
+        "Japanese bonds"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 2219,
+          "first_date": "2017-12-06",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "JPY",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
       "key": "KE=F",
       "name": "KC HRW Wheat Futures (continuous front month)",
       "provider": "yahoo",
@@ -450,6 +706,30 @@
       }
     },
     {
+      "key": "MC.PA",
+      "name": "LVMH (Paris)",
+      "provider": "yahoo",
+      "symbol": "MC.PA",
+      "asset_class": "equity",
+      "category": "equities",
+      "currency": "EUR",
+      "aliases": [
+        "LVMH",
+        "Louis Vuitton"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 6931,
+          "first_date": "2000-01-03",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "EUR",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
       "key": "META",
       "name": "Meta Platforms, Inc.",
       "provider": "yahoo",
@@ -476,6 +756,29 @@
       }
     },
     {
+      "key": "MOUTAI.SS",
+      "name": "Kweichow Moutai (Shanghai)",
+      "provider": "yahoo",
+      "symbol": "600519.SS",
+      "asset_class": "equity",
+      "category": "equities",
+      "currency": "CNY",
+      "aliases": [
+        "Moutai"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 6230,
+          "first_date": "2001-08-27",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "CNY",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
       "key": "MSFT",
       "name": "Microsoft Corporation",
       "provider": "yahoo",
@@ -496,6 +799,30 @@
           "last_date": "2026-12-09",
           "currency": "USD",
           "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "NTT.T",
+      "name": "NTT (Tokyo)",
+      "provider": "yahoo",
+      "symbol": "9432.T",
+      "asset_class": "equity",
+      "category": "equities",
+      "currency": "JPY",
+      "aliases": [
+        "NTT",
+        "Nippon Telegraph"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 6727,
+          "first_date": "2000-01-04",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "JPY",
+          "checked_on": "2026-12-22"
         }
       }
     },
@@ -540,6 +867,29 @@
           "last_date": "2026-12-09",
           "currency": "USD",
           "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "PINGAN.SS",
+      "name": "Ping An Insurance (Shanghai)",
+      "provider": "yahoo",
+      "symbol": "601318.SS",
+      "asset_class": "equity",
+      "category": "equities",
+      "currency": "CNY",
+      "aliases": [
+        "Ping An"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 4819,
+          "first_date": "2007-03-01",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "CNY",
+          "checked_on": "2026-12-22"
         }
       }
     },
@@ -616,6 +966,29 @@
       }
     },
     {
+      "key": "SAP.DE",
+      "name": "SAP (Xetra)",
+      "provider": "yahoo",
+      "symbol": "SAP.DE",
+      "asset_class": "equity",
+      "category": "equities",
+      "currency": "EUR",
+      "aliases": [
+        "SAP"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 7346,
+          "first_date": "1998-04-09",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "EUR",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
       "key": "SHY",
       "name": "iShares 1-3 Year Treasury Bond ETF",
       "provider": "yahoo",
@@ -640,6 +1013,52 @@
       }
     },
     {
+      "key": "SIE.DE",
+      "name": "Siemens (Xetra)",
+      "provider": "yahoo",
+      "symbol": "SIE.DE",
+      "asset_class": "equity",
+      "category": "equities",
+      "currency": "EUR",
+      "aliases": [
+        "Siemens"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 7715,
+          "first_date": "1996-11-08",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "EUR",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
+      "key": "SONY.T",
+      "name": "Sony Group (Tokyo)",
+      "provider": "yahoo",
+      "symbol": "6758.T",
+      "asset_class": "equity",
+      "category": "equities",
+      "currency": "JPY",
+      "aliases": [
+        "Sony"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 6727,
+          "first_date": "2000-01-04",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "JPY",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
       "key": "T",
       "name": "AT&T Inc.",
       "provider": "yahoo",
@@ -660,6 +1079,53 @@
           "last_date": "2026-12-09",
           "currency": "USD",
           "checked_on": "2026-12-09"
+        }
+      }
+    },
+    {
+      "key": "TOPIX",
+      "name": "iFreeETF TOPIX (Tokyo)",
+      "provider": "yahoo",
+      "symbol": "1305.T",
+      "asset_class": "etf",
+      "category": "equities",
+      "currency": "JPY",
+      "aliases": [
+        "Japanese stocks",
+        "Japan large caps"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 4654,
+          "first_date": "2008-01-04",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "JPY",
+          "checked_on": "2026-12-22"
+        }
+      }
+    },
+    {
+      "key": "TOYOTA.T",
+      "name": "Toyota Motor (Tokyo)",
+      "provider": "yahoo",
+      "symbol": "7203.T",
+      "asset_class": "equity",
+      "category": "equities",
+      "currency": "JPY",
+      "aliases": [
+        "Toyota"
+      ],
+      "added_at": "2026-12-22",
+      "meta": {
+        "checked": {
+          "observations": 6900,
+          "first_date": "1999-05-06",
+          "last_date": "2026-12-22",
+          "frequency": "daily",
+          "currency": "JPY",
+          "checked_on": "2026-12-22"
         }
       }
     },

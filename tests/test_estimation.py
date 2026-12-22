@@ -182,7 +182,7 @@ def test_fx_coverage_is_checked():
 
     class ShortFX(CurrencyConverter):
         def rate(self, ccy, start=None, end=None):
-            return synthetic_prices("EURUSD=X", "2023-01-01", "2024-12-31") / 100.0
+            return synthetic_prices("EURUSD=X", "2018-01-01", "2020-12-31") / 100.0
 
     with pytest.raises(DataUnavailableError, match="covers only"):
         ShortFX("USD", None).to_base(prices, "EUR")

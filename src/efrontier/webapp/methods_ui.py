@@ -20,7 +20,7 @@ from efrontier.methods import METHODS, ORDER, MethodResult, base_weights, run_al
 from efrontier.methods.common import dsr_text
 from efrontier.plotting import SLOTS_DARK, SLOTS_LIGHT
 from efrontier.webapp.components import dark_mode
-from efrontier.webapp.state import DEFAULT_ASSETS, page_path, workspace
+from efrontier.webapp.state import DEFAULT_ASSETS, chosen_currency, currency_picker, page_path, workspace
 
 BENCHMARK = {
     "regimes": "the base portfolio held throughout",
@@ -50,13 +50,17 @@ def _results() -> dict:
     return st.session_state.setdefault("methods_results", {})
 
 
+def _tag(assets, currency) -> tuple:
+    return (*sorted(assets), currency or "")
+
+
 def remember(key: str, assets, result: MethodResult) -> None:
-    _results()[key] = (tuple(sorted(assets)), result)
+    _results()[key] = (_tag(assets, result.settings.get("base_currency")), result)
 
 
 def recall(key: str, assets) -> MethodResult | None:
     stored = _results().get(key)
-    return stored[1] if stored and stored[0] == tuple(sorted(assets)) else None
+    return stored[1] if stored and stored[0] == _tag(assets, chosen_currency()) else None
 
 
 def _cap(text: str) -> str:
@@ -93,9 +97,10 @@ def asset_picker() -> list[str]:
 
 
 def frontier_run(selected) -> object | None:
-    """The last frontier run, when it was computed for these assets."""
+    """The last frontier run, when it was computed for these assets in this base currency."""
     fr = st.session_state.get("frontier_result")
-    return fr if fr is not None and set(fr.inputs.assets) == set(selected) else None
+    return fr if (fr is not None and set(fr.inputs.assets) == set(selected)
+                  and fr.config.data.base_currency == chosen_currency()) else None
 
 
 def run_config(selected):
@@ -107,7 +112,7 @@ def run_config(selected):
     max_w = st.session_state.get("set_maxw", 100)
     raw = {"assets": list(selected), "risk_free_rate": float(st.session_state.get("set_rf", 4.0)) / 100,
            "constraints": {"short_selling": not long_only},
-           "data": {"base_currency": (st.session_state.get("set_ccy") or "USD").strip().upper() or None}}
+           "data": {"base_currency": chosen_currency()}}
     if max_w < 100:
         raw["constraints"]["default_bounds"] = [0.0 if long_only else -max_w / 100, max_w / 100]
     return parse_config(raw)
@@ -147,6 +152,7 @@ def page(key: str, settings_form: Callable[[], object], extra: Callable[[MethodR
     st.title(m.title)
     st.caption(f"{m.blurb} Measured after trading costs against {BENCHMARK[key]}.")
     selected = asset_picker()
+    currency_picker()
     with st.form(f"{key}_form"):
         settings = settings_form()
         weights, label = base_choice(key, selected) if key in USES_BASE else (None, "")
@@ -180,7 +186,8 @@ def show(key: str, result: MethodResult, extra=None, how_to_read: str = "") -> N
     c1, c2, c3 = st.columns(3)
     value = h.get("value")
     c1.metric(h.get("label", ""), "n/a" if value is None else f"{value * 100:+.2f} pts a year",
-              help=f"{result.start:%b %Y} to {result.end:%b %Y}, after trading costs")
+              help=f"{result.start:%b %Y} to {result.end:%b %Y}, in {result.settings.get('base_currency') or 'the quote currencies'}, "
+                   "after trading costs")
     if key == "taxloss":
         a, b = result.strategies["With harvesting"], result.strategies["Without harvesting"]
         pre = None if a.get("before_final_tax_irr") is None or b.get("before_final_tax_irr") is None else \
@@ -254,7 +261,7 @@ def growth_figure(result: MethodResult) -> go.Figure:
     for i, name in enumerate(g.columns):
         fig.add_trace(go.Scatter(x=g.index, y=g[name], name=name, mode="lines",
                                  line=dict(color=cols[i % len(cols)], width=2)))
-    fig = _layout(fig, "Growth of 1, after costs", log=True)
+    fig = _layout(fig, f"Growth of 1 {result.settings.get('base_currency') or ''}, after costs".replace(" ,", ","), log=True)
     values = g.to_numpy(dtype=float)
     values = values[np.isfinite(values) & (values > 0)]
     if values.size:
@@ -298,6 +305,7 @@ def glance(result) -> None:
     st.subheader("Methods at a glance")
     weights, label = base_weights(result)
     assets = list(result.inputs.assets)
+    tag = _tag(assets, result.config.data.base_currency)
     st.caption(f"Six methods on these assets, each after trading costs against its own benchmark, with the {label} "
                "as the base mix. Each card opens its page, with the settings and the charts.")
     if st.button("Run all six", icon=":material/bolt:", key="methods_run_all", type="primary"):
@@ -310,7 +318,7 @@ def glance(result) -> None:
         try:
             with st.spinner("Running the six methods", show_time=True):
                 summary = run_all(result.config, workspace(), weights, base_label=label, progress=progress)
-            st.session_state["methods_summary"] = (tuple(sorted(assets)), summary)
+            st.session_state["methods_summary"] = (tag, summary)
             for k, r in summary.results.items():
                 r.settings["base_label"] = label
                 remember(k, assets, r)
@@ -318,7 +326,7 @@ def glance(result) -> None:
             st.error(str(exc), icon=":material/error:")
         bar.empty()
     stored = st.session_state.get("methods_summary")
-    if not stored or stored[0] != tuple(sorted(assets)):
+    if not stored or stored[0] != tag:
         return
     summary = stored[1]
     for row in (ORDER[:3], ORDER[3:]):
