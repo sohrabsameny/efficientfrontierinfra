@@ -1,4 +1,4 @@
-"""The six methods beside the frontier: their mathematics, their backtests, the CLI, the API and the web pages."""
+"""The methods beside the frontier: their mathematics, their backtests, the CLI, the API and the web pages."""
 
 from __future__ import annotations
 
@@ -120,7 +120,7 @@ def test_make_settings_converts_and_checks():
 def test_describe_lists_every_method_with_its_evidence():
     d = describe()
     assert [m["key"] for m in d] == list(ORDER)
-    assert all(m["evidence"] and m["evidence"][0]["url"].startswith("https://doi.org/") for m in d)
+    assert all(m["evidence"] and m["evidence"][0]["url"].startswith("https://doi.org/") for m in d if m["key"] != "reference")
     assert d[0]["settings"]["penalties"] == {"default": [5.0, 15.0, 35.0, 70.0, 150.0], "type": "list of number"}
     json.dumps(d)
 
@@ -311,7 +311,7 @@ def test_signatures_run(market):
     assert list(r.tables["coefficients"]["feature"]) == ["move", "time area", "convexity", "lead-lag area"]
 
 
-# --------------------------------------------------------------------------- the six together
+# --------------------------------------------------------------------------- all together
 
 
 def test_run_all_and_base_weights(tmp_path):
@@ -330,7 +330,7 @@ def test_run_all_and_base_weights(tmp_path):
     data = json.loads(json.dumps(summary.to_dict(), allow_nan=False))
     assert data["base_portfolio"] == label and list(data["methods"]) == list(ORDER)
     assert all(math.isfinite(m["headline"]["value"]) for m in data["methods"].values())
-    assert len(summary.lines()) == 6 and all(line.startswith(METHODS[k].title) for k, line in zip(ORDER, summary.lines()))
+    assert len(summary.lines()) == len(ORDER) and all(line.startswith(METHODS[k].title) for k, line in zip(ORDER, summary.lines()))
     with pytest.raises(InputError, match="not among the assets"):
         run_all(frontier.config, ws, {"QQQ": 1.0}, end=END)
     with pytest.raises(InputError, match="zero or more"):

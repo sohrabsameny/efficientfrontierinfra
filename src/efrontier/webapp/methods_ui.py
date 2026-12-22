@@ -1,4 +1,4 @@
-"""Shared parts of the six method pages and of the summary cards on the Frontier page."""
+"""Shared parts of the method pages and of the summary cards on the Frontier page."""
 
 from __future__ import annotations
 
@@ -29,10 +29,19 @@ BENCHMARK = {
     "dfl": "least-squares forecasts in the same optimiser",
     "diversity": "the base mix bought once and left to drift",
     "signatures": "the base portfolio rebalanced monthly",
+    "entropy": "the same optimiser without the views",
+    "conformal": "the same protection sized by normal theory",
+    "shrinkage": "the same portfolio on linear shrinkage",
+    "hrp": "the constrained minimum-variance portfolio",
+    "causal": "the same portfolio on the plain correlation covariance",
+    "goals": "the best mix held throughout",
+    "reference": "the reference mix itself",
+    "audit": "holding every strategy equally",
 }
-USES_BASE = {"regimes", "taxloss", "diversity", "signatures"}
+USES_BASE = {"regimes", "taxloss", "diversity", "signatures", "reference", "audit"}
 PERCENT = {"cagr", "volatility", "max_drawdown", "turnover_per_year", "cost_per_year", "after_tax_irr",
-           "before_final_tax_irr", "active_return", "tracking_error"}
+           "before_final_tax_irr", "active_return", "tracking_error", "chance", "chance_in_model",
+           "median_of_goal", "bad_case_of_goal", "good_case_of_goal"}
 MONEY = {"final_after_tax", "final_value", "losses_harvested", "tax_credits"}
 NAMES = {
     "cagr": "Growth a year", "volatility": "Volatility", "sharpe": "Sharpe", "max_drawdown": "Worst drawdown",
@@ -42,12 +51,23 @@ NAMES = {
     "final_value": "Final value", "losses_harvested": "Losses harvested", "tax_credits": "Tax credits",
     "drift_per_year": "Drift (from rebalancing)", "generating_function_per_year": "Generating function",
     "relative_log_return_per_year": "Log return over the benchmark", "tax_credit": "Tax credit",
+    "chance": "Chance of the goal", "chance_in_model": "Chance in the model", "median_of_goal": "Median, of the goal",
+    "bad_case_of_goal": "Worst tenth below", "good_case_of_goal": "Best tenth above", "dsr": "Deflated for every try",
+    "dsr_one_try": "As if tried once", "sample": "Sample", "nonlinear": "Nonlinear (QIS)", "linear": "Linear (Ledoit-Wolf)",
+    "active_risk": "Active risk used", "added": "Return added a year",
 }
 FORMATS = {"decision_cost": "%.4f"}
 
 
 def _results() -> dict:
     return st.session_state.setdefault("methods_results", {})
+
+
+def points(result: MethodResult) -> str:
+    """The headline number in its own unit: growth a year, or a chance."""
+    value = result.headline.get("value")
+    unit = "pts a year" if result.headline.get("unit", "points a year") == "points a year" else "pts"
+    return "n/a" if value is None else f"{value * 100:+.{2 if unit == 'pts a year' else 1}f} {unit}"
 
 
 def _tag(assets, currency) -> tuple:
@@ -175,7 +195,7 @@ def page(key: str, settings_form: Callable[[], object], extra: Callable[[MethodR
     result = recall(key, selected)
     if result is None:
         if not submitted:
-            st.info("Choose assets and settings, then press Compute. Results from Run all six on the Frontier page "
+            st.info("Choose assets and settings, then press Compute. Results from Run all on the Frontier page "
                     "appear here too.", icon=":material/info:")
         return
     show(key, result, extra, how_to_read)
@@ -184,11 +204,13 @@ def page(key: str, settings_form: Callable[[], object], extra: Callable[[MethodR
 def show(key: str, result: MethodResult, extra=None, how_to_read: str = "") -> None:
     h, g = result.headline, result.gain
     c1, c2, c3 = st.columns(3)
-    value = h.get("value")
-    c1.metric(h.get("label", ""), "n/a" if value is None else f"{value * 100:+.2f} pts a year",
+    c1.metric(h.get("label", ""), points(result),
               help=f"{result.start:%b %Y} to {result.end:%b %Y}, in {result.settings.get('base_currency') or 'the quote currencies'}, "
                    "after trading costs")
-    if key == "taxloss":
+    if result.extras.get("cards"):
+        for column, (name, text, note) in zip((c2, c3), result.extras["cards"]):
+            column.metric(name, text, help=note)
+    elif key == "taxloss":
         a, b = result.strategies["With harvesting"], result.strategies["Without harvesting"]
         pre = None if a.get("before_final_tax_irr") is None or b.get("before_final_tax_irr") is None else \
             a["before_final_tax_irr"] - b["before_final_tax_irr"]
@@ -258,6 +280,12 @@ def growth_figure(result: MethodResult) -> go.Figure:
                                  line=dict(color=cols[0], width=2),
                                  hovertemplate="%{x|%b %Y}: %{y:+.2%}<extra></extra>"))
         return _layout(fig, "Value with harvesting over value without, before the final sale", percent=True)
+    if result.method == "goals":
+        for i, name in enumerate(g.columns):
+            fig.add_trace(go.Scatter(x=g.index, y=g[name], name=name, mode="lines+markers",
+                                     line=dict(color=cols[i % len(cols)], width=2), hovertemplate="%{y:.0%} of the goal"))
+        fig.add_hline(y=1.0, line=dict(color="gray", dash="dot", width=1), annotation_text="goal")
+        return _layout(fig, "Median wealth in simulated futures, as a share of the goal", percent=True)
     for i, name in enumerate(g.columns):
         fig.add_trace(go.Scatter(x=g.index, y=g[name], name=name, mode="lines",
                                  line=dict(color=cols[i % len(cols)], width=2)))
@@ -297,6 +325,27 @@ def line_figure(frame: pd.DataFrame, x: str, y: str, title: str, percent: bool =
     return _layout(fig, title, height=300, percent=percent)
 
 
+def heat_figure(frame: pd.DataFrame, title: str, x_title: str, y_title: str, hover: str, height: int = 420) -> go.Figure:
+    """A heatmap in one hue, light to dark, of ``frame`` (index: y, columns: x)."""
+    scale = [[0, "#16324f"], [1, "#9ec9f5"]] if dark_mode() else [[0, "#e3effb"], [1, "#12467f"]]
+    fig = go.Figure(go.Heatmap(z=frame.to_numpy(dtype=float), x=list(frame.columns), y=list(frame.index), colorscale=scale,
+                               hovertemplate=hover + "<extra></extra>", colorbar=dict(tickformat=".0%")))
+    fig.update_xaxes(title=x_title or None)
+    fig.update_yaxes(title=y_title or None)
+    fig = _layout(fig, title, height=height)
+    return fig.update_layout(hovermode="closest")
+
+
+def weights_view(result: MethodResult, key: str = "weights", caption: str = "Weights at the latest month end") -> None:
+    """The latest target weights, one row per asset."""
+    table = result.tables[key]
+    st.markdown(f"**{caption}**")
+    st.dataframe(table, hide_index=True, column_config={
+        "asset": st.column_config.TextColumn("Asset", pinned=True), "name": "Name",
+        **{c: st.column_config.NumberColumn(NAMES.get(c, c[:1].upper() + c[1:]), format="percent")
+           for c in table.columns if c not in ("asset", "name")}}, alt=caption)
+
+
 # --------------------------------------------------------------------------- Frontier page
 
 
@@ -306,17 +355,18 @@ def glance(result) -> None:
     weights, label = base_weights(result)
     assets = list(result.inputs.assets)
     tag = _tag(assets, result.config.data.base_currency)
-    st.caption(f"Six methods on these assets, each after trading costs against its own benchmark, with the {label} "
-               "as the base mix. Each card opens its page, with the settings and the charts.")
-    if st.button("Run all six", icon=":material/bolt:", key="methods_run_all", type="primary"):
+    st.caption(f"{len(ORDER)} methods on these assets, each after trading costs against its own benchmark, with the {label} "
+               "as the base mix. The last one audits the others. Each card opens its page, with the settings and the charts.")
+    if st.button(f"Run all {len(ORDER)}", icon=":material/bolt:", key="methods_run_all", type="primary"):
         bar = st.progress(0.0, text="Fetching prices")
-        steps = iter(range(1, 8))
+        total = len(ORDER) + 1
+        steps = iter(range(1, total + 1))
 
         def progress(text: str) -> None:
-            bar.progress(min(next(steps, 7) / 7, 1.0), text=text)
+            bar.progress(min(next(steps, total) / total, 1.0), text=text)
 
         try:
-            with st.spinner("Running the six methods", show_time=True):
+            with st.spinner("Running every method", show_time=True):
                 summary = run_all(result.config, workspace(), weights, base_label=label, progress=progress)
             st.session_state["methods_summary"] = (tag, summary)
             for k, r in summary.results.items():
@@ -329,7 +379,7 @@ def glance(result) -> None:
     if not stored or stored[0] != tag:
         return
     summary = stored[1]
-    for row in (ORDER[:3], ORDER[3:]):
+    for row in (ORDER[i:i + 3] for i in range(0, len(ORDER), 3)):
         for col, k in zip(st.columns(3), row):
             m = METHODS[k]
             with col.container(border=True):
@@ -338,7 +388,6 @@ def glance(result) -> None:
                 if r is None:
                     st.caption(f"Not computed: {summary.errors.get(k, 'no result')}")
                 else:
-                    v = r.headline.get("value")
-                    st.metric(r.headline.get("label", ""), "n/a" if v is None else f"{v * 100:+.2f} pts a year")
+                    st.metric(r.headline.get("label", ""), points(r))
                     st.caption(f"{_cap(r.headline.get('detail', ''))}. {_cap(r.gain_verdict)}.")
                 st.page_link(page_path(m.page), label="Open", icon=":material/arrow_forward:")

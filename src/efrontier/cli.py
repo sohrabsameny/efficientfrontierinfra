@@ -791,11 +791,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="print the JSON result instead of a summary")
     p.set_defaults(func=cmd_rolling)
 
-    p = sub.add_parser("methods", help="six methods beside the frontier, each net of costs against a benchmark",
-                       description="Run one method, or all six, on daily prices: regimes (jump-model regimes), taxloss "
-                                   "(tax-loss harvesting), costs (a turnover-penalised rebalance), dfl (decision-focused "
-                                   "forecasts), diversity (diversity weighting) or signatures (signature portfolios).")
-    p.add_argument("method", choices=["regimes", "taxloss", "costs", "dfl", "diversity", "signatures", "all"])
+    p = sub.add_parser("methods", help="fourteen methods beside the frontier, each against a benchmark of its own",
+                       description="Run one method, or all of them, on daily prices: regimes (jump-model regimes), "
+                                   "taxloss (tax-loss harvesting), costs (a turnover-penalised rebalance), dfl "
+                                   "(decision-focused forecasts), diversity (diversity weighting), signatures "
+                                   "(signature portfolios), entropy (entropy pooling with CVaR), conformal (conformal "
+                                   "robust optimisation), shrinkage (nonlinear covariance shrinkage), hrp (hierarchical "
+                                   "risk parity and Schur), causal (causal graph covariance), goals (goals-based "
+                                   "planner), reference (reference and total portfolio) or audit (overfitting audit of "
+                                   "all the backtests).")
+    p.add_argument("method", choices=["regimes", "taxloss", "costs", "dfl", "diversity", "signatures", "entropy",
+                                      "conformal", "shrinkage", "hrp", "causal", "goals", "reference", "audit", "all"])
     p.add_argument("assets", nargs="+", help="registry keys, aliases or provider:symbol (no LLM here)")
     p.add_argument("--years", type=float, help="history to use (default: each method's own, 10 to 20 years)")
     p.add_argument("--end", type=date.fromisoformat, help="last date (default today)")
@@ -806,11 +812,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--fixed-rf", type=float, default=0.04,
                    help="the rate used where the short-term rate is missing (default 0.04)")
     p.add_argument("--cost-bp", type=float, help="one-way trading cost in basis points (default 10)")
-    p.add_argument("--weights", metavar="A=W,B=W", help="base portfolio for regimes, taxloss, diversity and signatures "
+    p.add_argument("--weights", metavar="A=W,B=W", help="base portfolio for regimes, taxloss, diversity, signatures and reference "
                                                        "(default equal weight); keys as the registry names them")
     p.add_argument("--set", action="append", metavar="[METHOD.]NAME=VALUE",
                    help="a method setting, repeatable: --set penalty=25, --set diversity.p=-0.5, "
-                        "--set dfl.lookbacks=252,63, --set diversity.caps=SPY:50,AGG:20")
+                        "--set dfl.lookbacks=252,63, --set entropy.views=SPY:0.08,AGG:0.04, --set goals.goal=500000")
     p.add_argument("--max-weight", type=float, help="cap on each asset's weight")
     p.add_argument("--currency", default="USD", help=CURRENCY_HELP)
     p.add_argument("--out", help="output folder (default ./runs)")

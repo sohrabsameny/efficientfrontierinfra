@@ -74,7 +74,7 @@ class PlotConfig(_Strict):
     png: bool = True
     html: bool = True
     title: str | None = None
-    random_portfolios: int = Field(default=2000, ge=0, le=50000)
+    random_portfolios: int = Field(default=4000, ge=0, le=50000)
     color_cloud_by_sharpe: bool = False
     show_assets: bool = True
     show_cml: bool = True

@@ -13,7 +13,7 @@ Layers, from the bottom up:
 * ``efrontier.cli``, ``efrontier.service`` (FastAPI) and ``efrontier.webapp`` (Streamlit): interfaces.
 """
 
-__version__ = "0.12"
+__version__ = "0.13"
 
 from .model import Constraints, FrontierResult, GroupConstraint, MarketInputs, Portfolio
 from .optimize import compute_frontier

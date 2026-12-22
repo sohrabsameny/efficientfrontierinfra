@@ -18,9 +18,12 @@ from efrontier.webapp.state import PUBLIC, page_path
 
 #: Root-level secrets that the data sources read from the environment (never an LLM key).
 SOURCE_SECRETS = ("FRED_API_KEY", "COINGECKO_API_KEY", "COINGECKO_PLAN")
-#: Short menu titles of the six method pages.
+#: Short menu titles of the method pages.
 MENU_TITLES = {"regimes": "Regimes", "taxloss": "Tax harvesting", "costs": "Trading costs",
-               "dfl": "Learned forecasts", "diversity": "Diversity", "signatures": "Signatures"}
+               "dfl": "Learned forecasts", "diversity": "Diversity", "signatures": "Signatures",
+               "entropy": "Views and tail risk", "conformal": "Calibrated worst case", "shrinkage": "Covariance",
+               "hrp": "Risk tree", "causal": "Causal links", "goals": "Goal planner", "reference": "Reference portfolio",
+               "audit": "Overfitting audit"}
 
 
 def secrets_to_environment(names=SOURCE_SECRETS) -> None:

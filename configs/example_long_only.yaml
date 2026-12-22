@@ -37,7 +37,7 @@ analysis:
     risk_aversion: 1.0
     robust_frontier: true    # also the robust mean-variance frontier (Blanchet, Chen and Zhou, 2022)
 plot:
-  random_portfolios: 2000
+  random_portfolios: 4000
 data:
   base_currency: USD
 output:

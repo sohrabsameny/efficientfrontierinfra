@@ -171,7 +171,7 @@ with st.form("frontier_settings"):
                                 help="Default: today")
         with d2:
             points = st.slider("Frontier points", 20, 300, 100, step=10, key="set_points", persist_state="session")
-            cloud = st.slider("Random portfolios in the background", 0, 10000, 2000, step=500, key="set_cloud",
+            cloud = st.slider("Random portfolios in the background", 0, 20000, 4000, step=500, key="set_cloud",
                               persist_state="session")
             halflife = st.number_input("EWMA half-life (periods, 0 for the default)", min_value=0.0, value=0.0,
                                        step=1.0, key="set_halflife", persist_state="session")

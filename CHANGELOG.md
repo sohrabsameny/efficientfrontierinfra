@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.13 (2026-12-22)
+
+Eight more methods beside the frontier, ranked 7 to 14 in the evidence review, each with its own page,
+a card on the Frontier page, `efrontier methods` and `POST /methods/{name}`.
+
+- **Entropy pooling and CVaR**: views reweight past scenarios; your own views give today's mix.
+- **Conformal robust optimisation**: a worst case sized by past forecast errors, with its coverage.
+- **Nonlinear covariance shrinkage** (QIS) against linear shrinkage and the raw sample.
+- **Hierarchical risk parity and Schur**: a dial from the risk tree to minimum variance.
+- **Causal graph portfolio**: which asset moves which, and minimum variance on what that implies.
+- **Goals-based planner**: the yearly mix that makes reaching an amount by a date most likely.
+- **Reference and total portfolio**: one budget of active risk around a simple mix.
+- **Overfitting audit**: every strategy of the other pages counted as a try, the probability of backtest
+  overfitting, and whether following the best so far would have paid. **Run all 14** hands it the results
+  of the others.
+
+Published evidence gives these eight little or no extra return; each page says so and shows its own
+benchmark. The frontier map has twice as many random portfolios: 4,000 by default, up to 20,000.
+
 ## v0.12 (2026-12-22)
 
 Choose the currency you count in: US dollars, Chinese yuan, Japanese yen, euros or British pounds.

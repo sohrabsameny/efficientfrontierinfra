@@ -172,7 +172,7 @@ def test_web_base_currency(app):  # noqa: F811 - fixture
     _button(at, "Compute frontier").click().run()
     _ok(at)
     assert at.session_state["frontier_result"].config.data.base_currency == "CNY"
-    _button(at, "Run all six").click().run()
+    _button(at, "Run all 14").click().run()
     _ok(at)
     at.switch_page(state.page_path("method_costs")).run()
     assert at.selectbox(key="set_ccy").value == "CNY" and at.metric  # the summary's result, in yuan

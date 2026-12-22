@@ -1,4 +1,4 @@
-"""Pieces shared by the six methods: daily prices, the risk-free rate, a backtest with trading costs,
+"""Pieces shared by the methods: daily prices, the risk-free rate, a backtest with trading costs,
 metrics, the deflated Sharpe ratio of a method's gain over its benchmark, and a common result type.
 
 * **Prices.** Daily closes of the chosen assets on the dates they all trade (a crypto asset's weekend
@@ -402,3 +402,57 @@ def growth_frame(series: Mapping[str, pd.Series]) -> pd.DataFrame:
 
 def compare(names: Sequence[str], backtests: Sequence[Backtest], rf: pd.Series) -> dict[str, dict]:
     return {n: metrics(bt.net, rf, bt) for n, bt in zip(names, backtests)}
+
+
+# --------------------------------------------------------------------------- monthly policies
+
+
+def base_vector(market: MarketData, weights: Mapping[str, float] | None) -> np.ndarray:
+    """The base portfolio as a vector inside the run's bounds: ``weights`` rescaled to one, or equal weight."""
+    n = len(market.assets)
+    w = np.full(n, 1.0 / n) if weights is None else np.array([float(weights.get(a, 0.0)) for a in market.assets])
+    return clip_to_bounds(w / w.sum() if w.sum() > 0 else np.full(n, 1.0 / n), market.constraints)
+
+
+def decision_dates(market: MarketData, warmup: int, title: str, need: int = 12) -> list[pd.Timestamp]:
+    """Month ends with at least ``warmup`` daily returns behind them; an error when fewer than ``need`` remain."""
+    pos = {d: i for i, d in enumerate(market.returns.index)}
+    dates = [d for d in month_ends(market.returns.index) if pos[d] + 1 >= warmup]
+    if len(dates) < need:
+        raise InputError(f"{title} needs {warmup} shared days of prices and {need} months after them; these assets "
+                         f"share {len(pos)} days")
+    return dates
+
+
+def policy_result(key: str, title: str, market: MarketData, settings: dict, decisions: Mapping[str, dict],
+                  main: str, bench: str, trials: int, label: str, detail, cost_bp: float,
+                  tables: dict | None = None, extras: dict | None = None, notes: Sequence[str] = ()) -> MethodResult:
+    """Backtest each policy's monthly decisions, compare ``main`` with ``bench`` and pack the result.
+    ``detail`` is a function of the strategies' metrics, or text."""
+    costs = costs_vector(market.assets, cost_bp)
+    rets, rf = market.returns, market.rf
+    runs = {k: simulate(rets, rf, schedule(rets.index, dec), costs) for k, dec in decisions.items()}
+    start = max(bt.targets.index[0] for bt in runs.values())
+    nets = {k: bt.net.loc[start:] for k, bt in runs.items()}
+    strategies = {k: metrics(nets[k], rf, runs[k]) for k in runs}
+    a, b = strategies[main], strategies[bench]
+    diff = (a.get("cagr") or 0.0) - (b.get("cagr") or 0.0)
+    headline = {
+        "value": diff, "unit": "points a year", "label": label,
+        "text": f"{diff * 100:+.2f} points a year; Sharpe {a.get('sharpe') or 0:.2f} against {b.get('sharpe') or 0:.2f}",
+        "detail": detail(strategies) if callable(detail) else detail,
+    }
+    return MethodResult(key, title, tuple(market.assets), dict(market.names), start.date(), rets.index[-1].date(),
+                        settings, strategies, growth_frame(nets), headline, gain_test(nets[main], nets[bench], trials),
+                        tables=tables or {}, extras=extras or {}, notes=[*market.notes, *notes], rf_source=market.rf_source)
+
+
+def tidy(w) -> np.ndarray:
+    """Weights without the solver's dust: rounded to a millionth, and never minus zero."""
+    return np.round(np.asarray(w, dtype=float), 6) + 0.0
+
+
+def weights_table(assets: Sequence[str], names: Mapping[str, str], columns: Mapping[str, np.ndarray]) -> pd.DataFrame:
+    """Latest target weights, one row per asset and one column per policy."""
+    return pd.DataFrame({"asset": list(assets), "name": [names.get(a, a) for a in assets],
+                         **{k: tidy(v) for k, v in columns.items()}})

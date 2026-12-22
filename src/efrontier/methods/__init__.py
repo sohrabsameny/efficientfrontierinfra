@@ -1,17 +1,25 @@
-"""Six methods beside the frontier, each measured net of trading costs against a benchmark.
+"""Fourteen methods beside the frontier, each measured against a benchmark of its own.
 
-======================  ============================================================  ===============
+======================  ============================================================  ===================
 key                     what it does                                                  benchmark
-======================  ============================================================  ===============
+======================  ============================================================  ===================
 ``regimes``             steps out of an asset while a jump model labels it bearish    base portfolio
 ``taxloss``             sells lots at a loss for a tax credit, buys them back         no harvesting
 ``costs``               monthly re-optimisation that charges itself for trading       cost-blind
 ``dfl``                 forecasts fitted by the decisions they drive                   least squares
 ``diversity``           weights mu^p of a drifting buy-and-hold mix (SPT)             buy-and-hold
 ``signatures``          tilts linear in the signature of the recent price path        base portfolio
-======================  ============================================================  ===============
+``entropy``             views reweight history, then mean against CVaR                no views
+``conformal``           worst case sized by past forecast errors                      normal theory
+``shrinkage``           minimum variance on nonlinear shrinkage (QIS)                 linear shrinkage
+``hrp``                 hierarchical risk parity with the Schur dial                  minimum variance
+``causal``              minimum variance on a causal graph's covariance               correlation
+``goals``               the mix that makes reaching a goal most likely                best fixed mix
+``reference``           one budget of active risk around a reference mix              reference mix
+``audit``               is the best of all these strategies more than luck?           all held equally
+======================  ============================================================  ===================
 
-``run_method`` runs one; ``run_all`` loads prices once and runs the six, for the summary cards.
+``run_method`` runs one; ``run_all`` loads prices once and runs them all, for the summary cards.
 """
 
 from __future__ import annotations
@@ -24,7 +32,8 @@ from datetime import date
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from ..errors import EfrontierError, InputError
-from . import costs, dfl, diversity, regimes, signatures, taxloss
+from . import (audit, causal, conformal, costs, dfl, diversity, entropy, goals, hrp, reference, regimes, shrinkage,
+               signatures, taxloss)
 from .common import MarketData, MethodResult, load_market
 
 __all__ = ["METHODS", "ORDER", "Method", "MethodResult", "MarketData", "SummaryResult", "load_market",
@@ -41,6 +50,11 @@ BOUNDS = {
     "long_rate": (0.0, 1.0), "long_after_days": (0, 3650), "threshold": (0.0, 0.99), "lookbacks": (2, 2520),
     "min_train_months": (6, 600), "ridge": (0.0, 1e6), "p": (-5.0, 1.0), "grid": (-5.0, 1.0), "caps": (0.0, 1e18),
     "lookback": (5, 2520), "cost_bp": (0.0, 1000.0), "years": (0.25, 60.0),
+    "halflife_days": (10, 5000), "view_confidence": (0.0, 1.0), "cvar_level": (0.5, 0.995), "cvar_aversion": (0.0, 100.0),
+    "views": (-0.9, 10.0), "coverage": (0.5, 0.99), "calibration_months": (12, 600), "dial": (0.0, 1.0),
+    "dials": (0.0, 1.0), "lookback_weeks": (52, 2600), "min_t": (0.0, 10.0), "yearly": (0.0, 1e12), "goal": (0.0, 1e15),
+    "horizon": (1, 40), "mixes": (3, 40), "mean_shrink": (0.0, 1.0), "simulations": (200, 20000),
+    "active_risk": (0.001, 0.5), "blocks": (4, 14),
 }
 
 
@@ -89,8 +103,51 @@ METHODS: dict[str, Method] = {
         "Tilts the portfolio linearly in the signature (iterated integrals) of the recent price path.",
         (("Cuchiero and Möller 2025", "https://doi.org/10.1137/24m1700223"),
          ("Noguer i Alonso 2026", "https://doi.org/10.48550/arXiv.2608.02355"))),
+    "entropy": Method(
+        "entropy", entropy.TITLE, entropy, entropy.EntropySettings, "method_entropy", ":material/visibility:",
+        "Reweights past scenarios until they agree with a view, then trades mean against tail loss.",
+        (("Meucci 2008", "https://doi.org/10.48550/arXiv.1012.2848"),
+         ("Sebastian and Gebbie 2019", "https://doi.org/10.48550/arXiv.1910.05555"))),
+    "conformal": Method(
+        "conformal", conformal.TITLE, conformal, conformal.ConformalSettings, "method_conformal", ":material/shield:",
+        "Protects against a worst case whose size is calibrated on its own past forecast errors.",
+        (("Chenreddy and Delage 2024", "https://doi.org/10.48550/arXiv.2403.04670"),
+         ("Ryan 2026", "https://doi.org/10.48550/arXiv.2608.01494"))),
+    "shrinkage": Method(
+        "shrinkage", shrinkage.TITLE, shrinkage, shrinkage.ShrinkageSettings, "method_shrinkage", ":material/compress:",
+        "Minimum variance on a covariance matrix whose eigenvalues are each corrected separately.",
+        (("Ledoit and Wolf 2022", "https://doi.org/10.3150/20-BEJ1315"),
+         ("Ledoit and Wolf 2017", "https://doi.org/10.1093/rfs/hhx052"))),
+    "hrp": Method(
+        "hrp", hrp.TITLE, hrp, hrp.HRPSettings, "method_hrp", ":material/account_tree:",
+        "Splits capital down a tree of similar assets, with a dial from risk parity to minimum variance.",
+        (("López de Prado 2016", "https://doi.org/10.3905/jpm.2016.42.4.059"),
+         ("Cotton 2024", "https://doi.org/10.48550/arXiv.2411.05807"),
+         ("Trucíos 2026", "https://doi.org/10.1007/s00181-026-02900-x"))),
+    "causal": Method(
+        "causal", causal.TITLE, causal, causal.CausalSettings, "method_causal", ":material/hub:",
+        "Learns which assets lead which, and optimises on the covariance those links imply.",
+        (("Muthu 2026", "https://doi.org/10.48550/arXiv.2611.39911"),
+         ("Rodriguez Dominguez 2025", "https://doi.org/10.48550/arXiv.2507.23138"))),
+    "goals": Method(
+        "goals", goals.TITLE, goals, goals.GoalSettings, "method_goals", ":material/flag:",
+        "Changes the mix each year to make reaching an amount by a date as likely as possible.",
+        (("Das et al. 2019", "https://doi.org/10.1007/s10287-019-00351-7"),)),
+    "reference": Method(
+        "reference", reference.TITLE, reference, reference.ReferenceSettings, "method_reference", ":material/anchor:",
+        "Holds a simple reference mix and spends one budget of active risk across everything at once.",
+        (("Thinking Ahead Institute 2025",
+          "https://www.thinkingaheadinstitute.org/content/uploads/2025/04/FF-TAI_AOPS24_ClosingReport_v4.pdf"),)),
+    "audit": Method(
+        "audit", audit.TITLE, audit, audit.AuditSettings, "method_audit", ":material/fact_check:",
+        "Counts every strategy tried on these pages and asks whether the best one is more than luck.",
+        (("Bailey et al. 2016", "https://doi.org/10.21314/JCF.2016.322"),
+         ("Bailey and López de Prado 2014", "https://doi.org/10.3905/jpm.2014.40.5.094"),
+         ("McLean and Pontiff 2016", "https://doi.org/10.1111/jofi.12365"))),
 }
-ORDER = ("regimes", "taxloss", "costs", "dfl", "diversity", "signatures")
+#: Menu order: the rank of each method in the evidence review. The audit comes last because it judges the others.
+ORDER = ("regimes", "taxloss", "costs", "dfl", "diversity", "signatures", "entropy", "conformal", "shrinkage", "hrp",
+         "causal", "goals", "reference", "audit")
 
 
 def base_weights(result) -> tuple[dict[str, float], str]:
@@ -232,8 +289,10 @@ def _check_weights(weights: Mapping[str, float] | None, assets) -> None:
 
 
 def run_method(key: str, config, workspace, settings=None, weights: dict | None = None, end: date | None = None,
-               market: MarketData | None = None, progress=None, cash: str = "tbill") -> MethodResult:
-    """Run one method on ``config``'s assets (prices loaded unless ``market`` is given)."""
+               market: MarketData | None = None, progress=None, cash: str = "tbill",
+               results: dict | None = None) -> MethodResult:
+    """Run one method on ``config``'s assets (prices loaded unless ``market`` is given). ``results`` are finished
+    runs of the other methods for the audit to judge; without them it runs the others itself."""
     if key not in METHODS:
         raise InputError(f"no method '{key}'; choose one of {', '.join(ORDER)}")
     method = METHODS[key]
@@ -241,7 +300,8 @@ def run_method(key: str, config, workspace, settings=None, weights: dict | None 
     data = market.since(s.years) if market is not None else \
         load_market(config, workspace, s.years, end, progress or _q, cash=cash)
     _check_weights(weights, data.assets)
-    result = method.module.run(data, s, weights, progress)
+    extra = {"results": results} if key == "audit" else {}
+    result = method.module.run(data, s, weights, progress, **extra)
     if config is not None:
         result.settings["base_currency"] = config.data.base_currency
     return result
@@ -275,7 +335,7 @@ class SummaryResult:
 
 def run_all(config, workspace, weights: dict | None = None, settings: dict | None = None, end: date | None = None,
             base_label: str = "equal weight", progress=None, cash: str = "tbill") -> SummaryResult:
-    """Load prices once (for the longest history any method asks for) and run the six methods."""
+    """Load prices once (for the longest history any method asks for) and run every method."""
     settings = settings or {}
     chosen = {k: settings.get(k) or METHODS[k].settings() for k in ORDER}
     years = max(s.years for s in chosen.values())
@@ -286,7 +346,8 @@ def run_all(config, workspace, weights: dict | None = None, settings: dict | Non
         if progress:
             progress(f"{METHODS[k].title} ({i + 1} of {len(ORDER)})")
         try:
-            out.results[k] = run_method(k, config, workspace, chosen[k], weights, market=market, progress=None)
+            out.results[k] = run_method(k, config, workspace, chosen[k], weights, market=market, progress=None,
+                                        results=out.results)
         except EfrontierError as exc:
             out.errors[k] = str(exc)
     return out

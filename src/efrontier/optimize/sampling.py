@@ -44,7 +44,7 @@ def random_weights(constraints: Constraints, n: int = 2000, seed: int = 0, max_b
 def random_portfolios(
     inputs: MarketInputs,
     constraints: Constraints,
-    n: int = 2000,
+    n: int = 4000,
     seed: int = 0,
     max_batches: int = 20,
 ) -> np.ndarray:

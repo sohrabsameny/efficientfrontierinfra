@@ -233,12 +233,14 @@ the gap to the efficient frontier is the price of robustness at this radius.
 Every key portfolio gets the same worst-case figures, so you can compare them: the Wasserstein DRO
 portfolio has the lowest worst-case cost among all portfolios within your limits, by construction.
 
-## Six methods beside the frontier
+## Fourteen methods beside the frontier
 
-The pages under **Methods** (and `efrontier methods`, `POST /methods/{name}`) test six ideas from
+The pages under **Methods** (and `efrontier methods`, `POST /methods/{name}`) test fourteen ideas from
 recent research on the same assets. Each is a backtest on daily prices that runs after trading costs
-against a benchmark of its own; **Run all six**, under the frontier's results, runs them together
-and shows one card each. They share these rules:
+against a benchmark of its own; **Run all 14**, under the frontier's results, runs them together
+and shows one card each. They stand in the order of an evidence review of what raises returns: the
+last eight add little or no return by the published evidence, and are here for better risk
+estimates, better odds of a goal, or honesty about the rest. They share these rules:
 
 * **Prices and cash.** Daily prices on the dates all the assets share, over each method's own
   history (10 to 20 years by default, or as much as the assets share). Weight left out of the
@@ -257,7 +259,7 @@ and shows one card each. They share these rules:
   95%. The **information ratio** is that gain's mean a year over its volatility a year. Both use
   arithmetic daily returns, so when the two volatilities differ they can disagree in sign with the
   growth difference; the verdict follows the growth difference.
-* **The base portfolio** of the regime, tax, diversity and signature methods is the frontier run's
+* **The base portfolio** of the regime, tax, diversity, signature and reference methods is the frontier run's
   maximum-DSR mix (else the maximum-Sharpe, else the minimum-variance mix; equal weight when these
   sell short), or equal weight. A mix from a frontier fitted on the same history uses hindsight, so
   compare a method with its benchmark rather than reading either absolute number.
@@ -448,3 +450,66 @@ A dollar T-bill, almost riskless in dollars, carries the full exchange-rate risk
   stale histories and conversions. Check new assets on the Your assets page.
 * **Not advice.** The tool is for analysis and education. Apart from the costs and taxes you set on
   the Methods pages, it does not account for costs, taxes, liquidity or your circumstances.
+
+**Entropy pooling and CVaR** (Meucci, 2008). Scenarios are the assets' joint 21-day returns, one every
+5 days over the last 756, with prior probabilities p that halve every 252 days. Views are linear
+conditions on the probabilities, and the posterior is
+
+min_q Σ_j q_j log(q_j / p_j) subject to the views, solved through its dual.
+
+The backtest's view orders the assets' expected returns as their last 12 months ran, without the
+latest one. With confidence c = 50% the optimiser uses (1 − c)p + cq and maximises the mean minus
+0.2 times CVaR at 95% each month; the benchmark does the same with p. Your own expected returns
+change only the weights for today.
+
+**Conformal robust optimisation** (after Chenreddy and Delage, 2024, without their end-to-end
+training). The portfolio is best in the worst case over {y : (y − m)'S⁻¹(y − m) ≤ q²}, that is
+
+max_w m'w − q √(w'Sw), under your limits,
+
+with m and S last year's mean and Ledoit-Wolf covariance over a month. q is the ⌈(k + 1) × coverage⌉-th
+smallest of the last k ≤ 60 months' distances between outcome and forecast; the benchmark takes q²
+from the χ² distribution. The table counts how often each set held the next month. The coverage
+guarantee needs exchangeable months, which markets only approximate.
+
+**Nonlinear shrinkage** (Ledoit and Wolf, 2022). Quadratic-inverse shrinkage keeps the sample
+covariance's eigenvectors and replaces each eigenvalue by its own nonlinear function of all of them.
+Monthly minimum variance on it is compared with linear shrinkage (the benchmark) and the raw sample.
+
+**Hierarchical risk parity and Schur** (López de Prado, 2016; Cotton, 2024). Assets are ordered by a
+single-linkage tree on √((1 − ρ)/2) distances, and capital is split between halves again and again.
+With dial γ a half with covariance A, next to one with D and cross-covariance B, is judged by
+A − γBD⁻¹B' and the target 1 − γBD⁻¹1, and its variance is (1 − γ) times that of the inverse-variance
+mix plus γ times the least possible. γ = 0 is hierarchical risk parity and γ = 1 the unconstrained
+minimum variance, both exactly; the blend in between is this implementation's own. Weights are then
+moved inside your bounds. Every dial tried counts in the DSR.
+
+**Causal graph portfolio.** On 208 weeks of returns: regress each asset on all of last week's returns
+and drop links with |t| < 2; order the residuals from cause to effect (DirectLiNGAM's rule with
+pairwise likelihood ratios, learned again every 6 months); regress each on those before it and drop
+weak links again. With B the same-week links and D the residual variances, minimum variance uses
+(I − B)⁻¹D(I − B)⁻ᵀ; the benchmark uses the Ledoit-Wolf covariance of the same weeks. The graph
+assumes no hidden common cause, which markets have, so the arrows describe and do not prove. Muthu
+(2026) found no significant gain for this family of methods.
+
+**Goals-based planner** (Das, Ostrov, Radhakrishnan and Srivastav, 2019). Fifteen efficient mixes, with
+means halfway to their average, and a grid of wealth levels. Backwards from the last year,
+
+V_t(W) = max_k E[V_{t+1}(W e^{R_k} + contribution)], V_T(W) = 1 if W ≥ goal, else 0,
+
+with R_k normal. The plan, the best fixed mix and a glide path then run through 4,000 futures made of
+three-month blocks of the real monthly returns with the same shrunk means. The headline is the gain
+in the chance of the goal, in points of probability. It is a simulation, so there is no DSR. A higher
+chance is bought with less upside, and sometimes with a worse bad case.
+
+**Reference and total portfolio.** Each month the mix with the highest trailing mean after trading
+costs, with a tracking error to the base portfolio of at most 3% a year and no more volatility than
+it has, both under the Ledoit-Wolf covariance. The table shares out the active risk by asset.
+
+**Overfitting audit** (Bailey, Borwein, López de Prado and Zhu, 2016; Bailey and López de Prado, 2014).
+It takes the daily net returns of every distinct strategy of the other backtests (not the tax and goal
+pages) on their common dates. The **probability of backtest overfitting** cuts them into 10 blocks,
+picks the best Sharpe ratio on every choice of 5 and ranks it on the other 5: the share of the 252
+splits in which it lands in the bottom half. The **gate** is each strategy's DSR over cash with N the
+number of strategies. The growth lines follow the best strategy so far, chosen once a year after the
+first 3, against all strategies held equally; moving between strategies is not charged.
