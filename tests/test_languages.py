@@ -12,6 +12,7 @@ import subprocess
 import warnings
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -201,7 +202,7 @@ def test_streamlits_own_words_and_the_room_in_the_header(code, shown_, monkeypat
     from efrontier.webapp import languages
 
     sent = []
-    monkeypatch.setattr(st.components.v2, "component", lambda name, **parts: lambda key, data: sent.append(data))
+    monkeypatch.setattr(st.components.v2, "component", lambda name, **parts: lambda key, data, **calls: sent.append(data))
     with speaking(code):
         languages.dress_page()
     path = tmp_path / "page.js"
@@ -224,6 +225,47 @@ console.log(JSON.stringify([seen, nodes.map(n => n.nodeValue)]));
     assert [s[:2] for s in seen] == [["0px", False], ["82px", False], ["162px", False], ["162px", True]]
     css = languages.PAGE_CSS.read_text(encoding="utf-8")
     assert "var(--efrontier-buttons" in css and "html[data-efrontier-narrow] .st-key-efrontier_language" in css
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_page_hands_over_the_choice_of_an_earlier_visit(tmp_path):
+    pytest.importorskip("streamlit")
+    from efrontier.webapp.languages import _JS
+
+    path = tmp_path / "page.mjs"
+    path.write_text(PAGE_STUB + _JS + """
+const told = [], tell = guess => (name, value) => told.push([guess, name, value]);
+for (const [cookie, guess] of [["", "en"], ["a=1; efrontier_language=fa", "en"], ["efrontier_language=fa", "fa"], ["efrontier_language=fa; b=2", ""]]) {
+  document.cookie = cookie;
+  mounted({ data: { guess, code: "en", css: "", cookie: "", digits: [], words: {}, patterns: [] }, setTriggerValue: tell(guess) });
+}
+console.log(JSON.stringify(told));
+""", encoding="utf-8")
+    out = subprocess.run(["node", str(path)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert json.loads(out.stdout) == [["en", "kept", "fa"]]
+
+
+def test_an_earlier_choice_replaces_a_guess_only(monkeypatch):
+    """Community Cloud withholds the cookie from the app, and the page hands it over."""
+    pytest.importorskip("streamlit")
+    from efrontier.webapp import languages
+
+    def visit(kept, cookies={}, address={}):
+        state = {}
+        monkeypatch.setattr(languages, "st", SimpleNamespace(
+            session_state=state, query_params=address, context=SimpleNamespace(cookies=cookies, locale="de-DE")))
+        languages.choose_language()
+        first, state["page_language"] = language().code, {"kept": kept}
+        languages._kept()
+        languages.choose_language()
+        return first, language().code
+
+    with speaking("en"):
+        assert visit("fa") == ("en", "fa")
+        assert visit("xx") == ("en", "en")
+        assert visit("fa", cookies={languages.COOKIE: "zh"}) == ("zh", "zh")
+        assert visit("fa", address={"lang": "ar"}) == ("ar", "ar")
 
 
 # --------------------------------------------------------------------------- how a text is shown

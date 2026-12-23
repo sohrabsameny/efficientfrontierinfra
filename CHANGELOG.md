@@ -8,8 +8,8 @@ The app speaks four languages: English, Arabic, simplified Chinese and Persian.
   learning texts with links to the Wikipedia of each language, and both guides. The HTML report, the through-time page
   and the PNG charts come in the language of the page they were made on.
 - **Choosing**: the browser's language at first, the list in the header at any time, or `?lang=ar`, `zh` or `fa` in the
-  address. A change keeps every setting, the open tab and the results. The list keeps clear of the buttons that Streamlit
-  Community Cloud adds to the header, and Streamlit's own menu and messages are translated as well.
+  address. A change keeps every setting, the open tab and the results, and counts for the next visit. The list keeps clear of
+  the buttons that Streamlit Community Cloud adds to the header, and Streamlit's own menu and messages are translated as well.
 - **Right to left**: Arabic and Persian pages, menus, forms, tables, sliders and legends are mirrored, on phones too. The
   charts themselves keep their axes, and numbers, tickers and formulas inside a sentence stay in order.
 - **The style of each language**: Persian digits, separators and half-spaces; Arabic plurals with five forms and Gulf month

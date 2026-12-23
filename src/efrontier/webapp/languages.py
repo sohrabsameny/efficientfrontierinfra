@@ -21,7 +21,11 @@ COOKIE = "efrontier_language"
 PAGE_JS = Path(__file__).with_name("page.js")
 PAGE_CSS = Path(__file__).with_name("page.css")
 _JS = PAGE_JS.read_text(encoding="utf-8") + """
-export default function (component) { return efrontierPage(component.data); }
+export default function mounted(component) {
+  const { guess } = component.data, kept = (document.cookie.match(/(?:^|; )efrontier_language=(\\w+)/) || [])[1];
+  if (guess && kept && kept !== guess) component.setTriggerValue("kept", kept);  // see _kept
+  return efrontierPage(component.data);
+}
 """
 
 
@@ -31,19 +35,32 @@ def choose_language() -> None:
     asked = st.query_params.get("lang", "")
     if asked in LANGUAGES and state.get("_language_asked") != asked:
         state["_language_asked"] = state["language"] = asked
+        state["_language_guessed"] = False
     if state.get("language") not in LANGUAGES:
         saved = st.context.cookies.get(COOKIE)
-        state["language"] = saved if saved in LANGUAGES else best_language(st.context.locale)
+        state["_language_guessed"] = saved not in LANGUAGES
+        state["language"] = best_language(st.context.locale) if state["_language_guessed"] else saved
     set_language(state["language"])
     state["_language_shown"] = state["language"]
 
 
 def _picked() -> None:
     state = st.session_state
-    state["_language_picked"] = True
+    state["_language_picked"], state["_language_guessed"] = True, False
     if "lang" in st.query_params:
         st.query_params["lang"] = state["_language_asked"] = state["language"]
     _keep_choices(state.get("_language_shown", "en"), state["language"])
+
+
+def _kept() -> None:
+    """The page has found the choice of an earlier visit. Community Cloud withholds the cookie from the app, so that the
+    language is a guess at first, but not from the page."""
+    state = st.session_state
+    kept, guessed = state["page_language"]["kept"], state.get("_language_guessed")
+    state["_language_guessed"] = False
+    if guessed and kept in LANGUAGES:
+        state["language"] = kept
+        _keep_choices(state.get("_language_shown", "en"), kept)
 
 
 def _keep_choices(before: str, now: str) -> None:
@@ -87,8 +104,9 @@ def dress_page() -> None:
         css = "\n".join([font_css(also="Source Sans"), css, RTL_CHARTS if lang.rtl else ""])
     words = catalogue(lang.code)
     page = st.components.v2.component("efrontier_page", html="<span></span>", js=_JS)
-    page(key="page_language", data={
+    page(key="page_language", on_kept_change=_kept, data={
         "code": "zh-Hans" if lang.code == "zh" else lang.code, "rtl": lang.rtl, "css": css,
+        "guess": lang.code if st.session_state.get("_language_guessed") else "",
         "digits": [*lang.digits, lang.decimal, lang.group, lang.percent, "−"] if lang.native_digits else [],
         "cookie": f"{COOKIE}={lang.code}" if st.session_state.get("_language_picked") else "",
         "words": {w: words[w] for w in STREAMLIT if words.get(w, w) != w},
