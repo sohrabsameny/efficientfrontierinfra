@@ -108,19 +108,36 @@ STREAMLIT = (
     N_("Hide column"), N_("Copy column name"), N_("Automatic"), N_("Localized"), N_("Plain"), N_("Compact"), N_("Dollar"),
     N_("Euro"), N_("Yen"), N_("Percent"), N_("Scientific"), N_("Accounting"), N_("Loading..."), N_("Copy to clipboard"),
     N_("Copied"), N_("Rerun"), N_("Running..."), N_("Stop"), N_("Print"), N_("Theme"), N_("System"), N_("Light"), N_("Dark"),
-    N_("Main menu"), N_("Record a screencast"), N_("Settings"), N_("About"), N_("Close"), N_("Cancel"), N_("Skip to main content"),
+    N_("Main menu"), N_("Record screen"), N_("Settings"), N_("About"), N_("Made with Streamlit v"), N_("Close"), N_("Dismiss"),
+    N_("Cancel"), N_("Skip to main content"),
     N_("Scroll tabs left"), N_("Scroll tabs right"), N_("Connecting"), N_("Please wait..."), N_("Empty"), N_("None"), N_("yyyy"),
     N_("mm"), N_("dd"), N_("Choose date"), N_("Previous month"), N_("Next month"),
     N_("Number is above the allowed range."), N_("Number is below the allowed range."), N_("App pages"), N_("Open"), N_("Help"),
-    N_("Link to heading"), N_("Selected values"), N_("file upload"),
+    N_("Link to heading"), N_("Selected values"), N_("file upload"), N_("Show toolbar"),
+    # the buttons that Community Cloud adds to the header
+    N_("Share"), N_("favorite"), N_("edit"), N_("source"),
+    # recording the screen, from the menu
+    N_("Cancel recording"), N_("Stop recording"), N_("Record a screencast"),
+    N_("This will record a video with the contents of your screen, so you can easily share what you're seeing with others."),
+    N_("Also record audio"), N_("Press"), N_("any time to stop recording."), N_("Start recording!"),
+    N_("Due to limitations with some browsers, this feature is only supported on recent desktop versions of Chrome, Firefox, and Edge."),
+    N_("Next steps"), N_("Preview your video below:"), N_("Save video to disk"), N_("This video is encoded in the"), N_("WebM format"),
+    N_(", which is only supported by newer video players. You can also play it by dragging the file directly into your browser."),
+    N_("Share your video with the world on Twitter, LinkedIn, YouTube, or just plain email!"),
+    # a lost connection, and an address without a page
+    N_("Connection error"), N_("Streamlit server is not responding. Are you connected to the internet?"), N_("Page not found"),
+    N_("The page that you have requested does not seem to exist. Running the app's main page."),
 )
 #: Those with something of their own inside.
 STREAMLIT_PATTERNS = (
-    N_("{size} per file • {types}"), N_("{size} per file"), N_("Press {key} to apply"), N_("Press {key} to submit form"), N_("Select {n} matches"),
+    N_("{size} per file • {types}"), N_("{size} per file"), N_("Press {key} to apply"), N_("Press {key} to submit form"),
+    N_("Select {n} matches"),
     N_("Help for {name}"), N_("Remove {name}"), N_("{n} options available."), N_("Choose date, {name}"),
-    N_("year, {name}"), N_("month, {name}"), N_("day, {name}"), N_("{action}: {name}"),
+    N_("year, {name}"), N_("month, {name}"), N_("day, {name}"), N_("{action}: {name}"), N_("{n} more"), N_("Step {n}"),
+    N_("Shortcut {key}"),
     N_("You can only select up to {n} options. Remove an option first."),
     N_("Number is above the allowed range. Please enter a value less than or equal to {high}."),
     N_("Number is below the allowed range. Please enter a value greater than or equal to {low}."),
     N_("Number is outside the allowed range. Please enter a value between {low} and {high}."),
+    N_("You have requested page /{page}, but no corresponding file was found in the app's pages/ directory. Running the app's main page."),
 )

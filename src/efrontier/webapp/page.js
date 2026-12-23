@@ -26,6 +26,14 @@ function efrontierPage(data) {
   }
   if (data.cookie) doc.cookie = `${data.cookie}; path=/; max-age=31536000; samesite=lax`;
 
+  // ------------------------------------------------------------------ a place for the list of languages, beside the buttons in the header
+  const buttons = doc.querySelector("[data-testid=stToolbarActions]");  // Community Cloud puts its own there
+  const measure = new ResizeObserver(() => {
+    root.style.setProperty("--efrontier-buttons", `${buttons.offsetWidth}px`);
+    root.toggleAttribute("data-efrontier-narrow", root.clientWidth < buttons.offsetWidth + 226);  // the list, both menus and gaps
+  });
+  if (buttons) { measure.observe(buttons); measure.observe(root); }
+
   // ------------------------------------------------------------------ Streamlit's own words
   if (window.__efrontierWords) window.__efrontierWords();
   const NATIVE = Object.fromEntries([..."0123456789.,%-"].map((c, i) => [c, data.digits[i]]));  // nothing where 0 to 9 are used
@@ -34,7 +42,7 @@ function efrontierPage(data) {
   const escape = t => t.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
   const patterns = data.patterns.map(([text, translation]) => {
     const names = [];
-    const rx = text.split(/\{(\w+)\}/).map((part, i) => i % 2 ? (names.push(part), "(.+?)") : escape(part)).join("");
+    const rx = text.split(/\{(\w+)\}/).map((part, i) => i % 2 ? (names.push(part), part === "n" ? "(\\d+)" : "(.+?)") : escape(part)).join("");
     return [new RegExp(`^${rx}$`), names, translation];
   });
   const HAN_GAP = /(?<=[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]) (?=[\u3000-\u303f\u3400-\u9fff\uff00-\uffef])/g;  // as in i18n.py
@@ -54,6 +62,7 @@ function efrontierPage(data) {
   };
   const changed = new Map();  // what was changed, and its English original
   const SKIP = "script, style, textarea, code, .katex, .js-plotly-plot, .efrontier-card, .efrontier-table, [data-testid=stMarkdownContainer]";
+  const OWN = "[data-testid=stFileUploader], [role=dialog]";  // Streamlit's own words even there
   // Where lines run from right to left, "KEY · Name in Latin letters" that is too long loses its end, not its beginning.
   const aim = e => { if (data.rtl) e.dir = /^[^A-Za-z]*[\u0600-\u06ff]/.test(e.textContent.split(" · ").pop()) ? "rtl" : "ltr"; };
   const NAMES = "[data-tag] > span, [data-item-hl]";
@@ -61,7 +70,7 @@ function efrontierPage(data) {
     if (n.parentElement && n.parentElement.matches(NAMES)) aim(n.parentElement);
     const was = changed.get(n);
     if (was && was[1] === n.nodeValue) return;
-    if (n.parentElement && n.parentElement.closest(SKIP) && !n.parentElement.closest("[data-testid=stFileUploader]")) return;
+    if (n.parentElement && n.parentElement.closest(SKIP) && !n.parentElement.closest(OWN)) return;
     const now = translate(n.nodeValue);
     if (now !== null && now !== n.nodeValue) { changed.set(n, [n.nodeValue, now]); n.nodeValue = now; }
   };
@@ -159,6 +168,7 @@ function efrontierPage(data) {
   // ------------------------------------------------------------------ undoing it, before the next language
   const stop = () => {
     if (watch) watch.disconnect();
+    measure.disconnect();
     theme.disconnect();
     doc.querySelectorAll(NAMES).forEach(e => e.removeAttribute("dir"));
     doc.removeEventListener("click", sort);

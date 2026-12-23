@@ -4,11 +4,12 @@
 
 The app speaks four languages: English, Arabic, simplified Chinese and Persian.
 
-- **Everything is translated**: 1,730 texts of menus, settings, messages, tables, charts, footers and notes, the 587
+- **Everything is translated**: 1,761 texts of menus, settings, messages, tables, charts, footers and notes, the 587
   learning texts with links to the Wikipedia of each language, and both guides. The HTML report, the through-time page
   and the PNG charts come in the language of the page they were made on.
 - **Choosing**: the browser's language at first, the list in the header at any time, or `?lang=ar`, `zh` or `fa` in the
-  address. A change keeps every setting, the open tab and the results.
+  address. A change keeps every setting, the open tab and the results. The list keeps clear of the buttons that Streamlit
+  Community Cloud adds to the header, and Streamlit's own menu and messages are translated as well.
 - **Right to left**: Arabic and Persian pages, menus, forms, tables, sliders and legends are mirrored, on phones too. The
   charts themselves keep their axes, and numbers, tickers and formulas inside a sentence stay in order.
 - **The style of each language**: Persian digits, separators and half-spaces; Arabic plurals with five forms and Gulf month
@@ -18,6 +19,8 @@ The app speaks four languages: English, Arabic, simplified Chinese and Persian.
 - **Fixed: sliders in browsers set to Persian or Arabic.** Only half of a slider was mirrored there, so the knob stood away
   from the end of its coloured line.
 - Files for other programs (CSV, JSON, YAML), the command line and the REST API stay in English.
+- PNG charts in Arabic and Persian need matplotlib 3.11 or newer; on Python 3.10, two small packages do its part. An upgrade
+  with `pip install -e ".[all,dev]"` brings what is missing.
 - For developers: `efrontier.i18n`, `scripts/translations.py` (what is left to translate) and `scripts/fonts.py`. Small axis
   percentages show as many digits as they need, and a share of zero never reads as -0%.
 

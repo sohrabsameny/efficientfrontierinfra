@@ -173,6 +173,59 @@ def test_the_script_of_the_page_is_valid(tmp_path):
     assert out.returncode == 0, out.stderr[-2000:]
 
 
+PAGE_STUB = """
+const style = {}, marks = new Set(), nothing = () => {}, buttons = { offsetWidth: 0 };
+let nodes = [];
+const root = { clientWidth: 1280, style: { setProperty: (name, value) => { style[name] = value; } },
+               toggleAttribute: (name, on) => { on ? marks.add(name) : marks.delete(name); } };
+class Watch { constructor(f) { this.f = f; } observe() { this.f([]); } disconnect() {} }
+class Navigator { get language() { return "en-US"; } }
+Object.defineProperty(globalThis, "navigator", { value: new Navigator(), configurable: true });
+Object.assign(globalThis, { window: globalThis, Navigator, ResizeObserver: Watch, MutationObserver: Watch, NodeFilter: {}, dispatchEvent: nothing,
+  CanvasRenderingContext2D: class { fillText() {} },
+  document: { documentElement: root, body: { nodeType: 1, matches: () => false, getAttribute: () => null }, head: { append: nothing },
+    createElement: () => ({}), getElementById: () => null, addEventListener: nothing, removeEventListener: nothing, querySelectorAll: () => [],
+    querySelector: s => s === "[data-testid=stToolbarActions]" ? buttons : null,
+    createTreeWalker: () => { let i = -1; return { nextNode: () => ++i < nodes.length, get currentNode() { return nodes[i]; } }; } } });
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+@pytest.mark.parametrize("code, shown_", [
+    ("fa", ["ضبط صفحه", "۱۹ صفحه دیگر", "Learn more", "برای اعمال، Enter را بزنید", "اشتراک‌گذاری"]),
+    ("zh", ["录制屏幕", "另外 19 页", "Learn more", "按回车键应用", "分享"]),
+])
+def test_streamlits_own_words_and_the_room_in_the_header(code, shown_, monkeypatch, tmp_path):
+    """The words of Streamlit and of Community Cloud are translated, and the list of languages keeps clear of their buttons."""
+    st = pytest.importorskip("streamlit")
+    from efrontier.webapp import languages
+
+    sent = []
+    monkeypatch.setattr(st.components.v2, "component", lambda name, **parts: lambda key, data: sent.append(data))
+    with speaking(code):
+        languages.dress_page()
+    path = tmp_path / "page.js"
+    path.write_text(PAGE_STUB + languages.PAGE_JS.read_text(encoding="utf-8") + f"""
+nodes = ["Record screen", "19 more", "Learn more", "Press Enter to apply", "Share"].map(text =>
+  ({{ nodeType: 3, nodeValue: text, parentElement: {{ matches: () => false, closest: () => null }} }}));
+const seen = [];
+for (const [wide, taken] of [[1280, 0], [320, 82], [390, 162], [375, 162]]) {{
+  root.clientWidth = wide; buttons.offsetWidth = taken;
+  const undo = efrontierPage({json.dumps(sent[0])});
+  seen.push([style["--efrontier-buttons"], marks.has("data-efrontier-narrow"), nodes.map(n => n.nodeValue)]);
+  undo();
+}}
+console.log(JSON.stringify([seen, nodes.map(n => n.nodeValue)]));
+""", encoding="utf-8")
+    out = subprocess.run(["node", str(path)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr[-2000:]
+    seen, after = json.loads(out.stdout)
+    assert [plain(t) for t in seen[0][2]] == shown_ and after == ["Record screen", "19 more", "Learn more", "Press Enter to apply", "Share"]
+    assert [s[:2] for s in seen] == [["0px", False], ["82px", False], ["162px", False], ["162px", True]]
+    css = languages.PAGE_CSS.read_text(encoding="utf-8")
+    assert "var(--efrontier-buttons" in css and "html[data-efrontier-narrow] .st-key-efrontier_language" in css
+
+
 # --------------------------------------------------------------------------- how a text is shown
 
 

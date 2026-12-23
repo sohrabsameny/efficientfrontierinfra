@@ -1,6 +1,12 @@
-/* The language switch in the header. Neither it nor the page's script takes up room among the elements of the page. */
+/* The language switch in the header. It stands beside the menu and the buttons that Community Cloud adds, whose width
+   page.js measures, and the bar keeps room for it. On a phone without that room it stands above the title. Neither it nor
+   the page's script takes up room on the page itself. */
 .st-key-page_language, :has(> .st-key-efrontier_language) { position: absolute; }
-.st-key-efrontier_language { position: fixed; top: .75rem; inset-inline-end: 3.75rem; width: 7.25rem; z-index: 999990; }
+.st-key-efrontier_language { position: fixed; top: .75rem; inset-inline-end: calc(3.75rem + var(--efrontier-buttons, 0px)); width: 7.25rem; z-index: 999990; }
+[data-testid=stToolbarActions] { margin-inline-start: 8.5rem; }
+html[data-efrontier-narrow] [data-testid=stToolbarActions] { margin-inline-start: 0; }
+html[data-efrontier-narrow] :has(> .st-key-efrontier_language) { inset-inline: 0; }
+html[data-efrontier-narrow] .st-key-efrontier_language { position: absolute; top: -2.25rem; inset-inline-end: 1rem; z-index: 1; }
 .st-key-efrontier_language [data-testid=stSelectbox] div:has(> input) { min-height: 0; }
 
 /* Chinese, Arabic and Persian do not slant a word to stress it. */
@@ -31,6 +37,7 @@ html[dir=rtl] div:has(> [data-testid=stExpandSidebarButton]) { margin: 0 1rem 0 
 html[dir=rtl] .stApp:has([data-testid=stExpandSidebarButton]) [data-testid=stSidebar] { transform: translateX(300px) !important; }
 html[dir=rtl] .stApp:not(:has([data-testid=stExpandSidebarButton])) [data-testid=stSidebar] { box-shadow: 32px 0 32px 32px rgb(0 0 0 / .16); }
 html[dir=rtl] :is([data-testid=stExpandSidebarButton], [data-testid=stSidebarCollapseButton]) [data-testid=stIconMaterial] { scale: -1 1; }
+html[dir=rtl] [data-testid=stDialog] [role=dialog] > button:first-child { right: auto; left: 1.5rem; }
 html[dir=rtl] .stTooltipIcon { margin-inline-start: .4rem; }
 html[dir=rtl] .stTooltipIcon svg { scale: -1 1; }  /* ؟ */
 /* The knob of a switch that is on, and the coloured part of a slider. */
