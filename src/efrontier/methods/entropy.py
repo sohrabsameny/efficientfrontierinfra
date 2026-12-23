@@ -25,12 +25,13 @@ from scipy.optimize import minimize
 from scipy.special import logsumexp
 
 from ..errors import InputError
+from ..i18n import N_, listing, msg, number
 from ..optimize.qp import _cvxpy
 from .common import (
     MarketData, MethodResult, base_vector, clip_to_bounds, decision_dates, policy_result, weights_table)
 
 KEY = "entropy"
-TITLE = "Entropy pooling and CVaR"
+TITLE = N_("Entropy pooling and CVaR")
 HORIZON = 21
 STEP = 5
 
@@ -118,7 +119,8 @@ def run(market: MarketData, settings: EntropySettings | None = None, weights: di
     assets = list(market.assets)
     unknown = [a for a in (s.views or {}) if a not in assets]
     if unknown:
-        raise InputError(f"the views name {', '.join(unknown)}, not among the assets ({', '.join(assets)})")
+        raise InputError(msg("the views name {names}, not among the assets ({assets})", names=listing(unknown),
+                             assets=listing(assets)))
     logs = np.log1p(market.returns.to_numpy(dtype=float))
     cum = np.vstack([np.zeros(len(assets)), np.cumsum(logs, axis=0)])
     pos = {d: i + 1 for i, d in enumerate(market.returns.index)}
@@ -142,7 +144,7 @@ def run(market: MarketData, settings: EntropySettings | None = None, weights: di
             last[k] = last[k] if w is None else w
             store[d] = last[k]
         moved.append(0.5 * np.abs(last[0] - last[1]).sum())
-    columns = {"with momentum views": last[0], "without views": last[1]}
+    columns = {N_("with momentum views"): last[0], N_("without views"): last[1]}
     notes = []
     if s.views:
         idx = [assets.index(a) for a in s.views]
@@ -150,17 +152,19 @@ def run(market: MarketData, settings: EntropySettings | None = None, weights: di
         post = pool(prior, equal=r[:, idx] - target)
         reached = post @ r[:, idx]
         if np.abs(reached - target).max() > 2e-4:
-            notes.append("Your views lie beyond what any reweighting of these scenarios can give; the closest was used.")
+            notes.append(msg("Your views lie beyond what any reweighting of these scenarios can give; the closest "
+                             "was used."))
         w = solver.solve(r, (1.0 - s.view_confidence) * prior + s.view_confidence * post)
         if w is not None:
-            columns["with your views"] = clip_to_bounds(w, market.constraints)
-        notes.append(f"Your views leave {effective_scenarios(post):.0f} of {effective_scenarios(prior):.0f} "
-                     "effective scenarios: the fewer, the harder history had to bend.")
+            columns[N_("with your views")] = clip_to_bounds(w, market.constraints)
+        notes.append(msg("Your views leave {n} of {all} effective scenarios: the fewer, the harder history had to "
+                         "bend.", n=number(effective_scenarios(post), ".0f"),
+                         all=number(effective_scenarios(prior), ".0f")))
     table = weights_table(assets, market.names, columns)
     return policy_result(
         KEY, TITLE, market, asdict(s),
-        {"With views": pooled, "Without views": plain, "Equal weight": dict.fromkeys(dates, base_vector(market, None))},
-        "With views", "Without views", 1, "Growth over the same optimiser without views",
-        f"the momentum views move {np.mean(moved):.0%} of the portfolio on average",
+        {N_("With views"): pooled, N_("Without views"): plain, "Equal weight": dict.fromkeys(dates, base_vector(market, None))},
+        "With views", "Without views", 1, msg("Growth over the same optimiser without views"),
+        msg("the momentum views move {share} of the portfolio on average", share=number(np.mean(moved), ".0%")),
         s.cost_bp, tables={"weights": table}, notes=notes)
 

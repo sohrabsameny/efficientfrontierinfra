@@ -33,6 +33,7 @@ from .dsr import DSRResult, DSRSettings
 from .dsr import compute as compute_dsr
 from .errors import EfrontierError, InputError, UnconfirmedAssetError, UnknownAssetError
 from .estimation import EstimationResult, EstimationSettings, estimate_inputs
+from .i18n import N_, listing, msg, number, reason
 from .llm.providers import LLMProvider, make_provider
 from .llm.resolver import AssetResolver, Resolution
 from .model import Constraints, FrontierResult, GroupConstraint, MarketInputs, Portfolio
@@ -105,7 +106,8 @@ class Workspace:
         try:
             return self.sources[provider]
         except KeyError:
-            raise InputError(f"data source '{provider}' is not available here; available: {', '.join(self.sources)}") from None
+            raise InputError(msg("data source '{provider}' is not available here; available: {names}",
+                                 provider=provider, names=listing(self.sources))) from None
 
     def resolver(self, llm: LLMProvider, max_turns: int = 12) -> AssetResolver:
         return AssetResolver(llm, self.sources, self.cache, self.registry, max_turns=max_turns)
@@ -133,15 +135,21 @@ class Workspace:
         """Parse your own price or return series and add it as an asset (provider ``manual``)."""
         key = (key or "").strip()
         if not re.match(KEY_PATTERN, key):
-            raise InputError(f"invalid asset key '{key}': use letters, digits and . _ - = ^ + (up to 40 characters)")
+            raise InputError(msg("invalid asset key '{key}': use letters, digits and . _ - = ^ + (up to 40 "
+                                 "characters)", key=key))
         existing = self.registry.by_key(key)
         if existing is not None and not overwrite:
-            kind_of = "a built-in or shared asset" if existing.shared else f"already used for {existing.source_ref}"
-            raise InputError(f"'{key}' is {kind_of}; choose another key, or replace it")
+            raise InputError(
+                msg("'{key}' is a built-in or shared asset; choose another key, or replace it",
+                    key=key) if existing.shared else
+                msg("'{key}' is already used for {source}; choose another key, or replace it", key=key,
+                    source=existing.source_ref))
         if asset_class not in ASSET_CLASSES:
-            raise InputError(f"unknown asset class '{asset_class}'; use one of {', '.join(ASSET_CLASSES)}")
+            raise InputError(msg("unknown asset class '{asset_class}'; use one of {names}", asset_class=asset_class,
+                                 names=listing(ASSET_CLASSES)))
         if category and category not in CATEGORIES:
-            raise InputError(f"unknown category '{category}'; use one of {', '.join(CATEGORIES)}")
+            raise InputError(msg("unknown category '{category}'; use one of {names}", category=category,
+                                 names=listing(CATEGORIES)))
         parsed = parse_series(
             read_table(data, filename, sheet),
             date_column=date_column, value_column=value_column, kind=kind, dayfirst=dayfirst,
@@ -176,7 +184,7 @@ class Workspace:
         if spec is None:
             return False
         if spec.shared:
-            raise InputError(f"'{spec.key}' is a built-in or shared asset and cannot be removed")
+            raise InputError(msg("'{key}' is a built-in or shared asset and cannot be removed", key=spec.key))
         removed = self.registry.remove(spec.key)
         if spec.provider == "manual":
             self.manual_store.delete(spec.symbol)
@@ -186,7 +194,7 @@ class Workspace:
         """Price series of a registry asset (cached), for previews."""
         spec = self.registry.get(key)
         if spec is None:
-            raise UnknownAssetError(f"no asset '{key}'")
+            raise UnknownAssetError(msg("no asset '{key}'", key=key))
         return spec, self.cache.get(self.source(spec.provider), spec.symbol)
 
     # ---- bundles: your assets and data in one JSON file
@@ -212,12 +220,12 @@ class Workspace:
         try:
             data = json.loads(bundle) if isinstance(bundle, (str, bytes)) else dict(bundle)
         except ValueError as exc:
-            raise InputError(f"the bundle is not valid JSON: {exc}") from None
+            raise InputError(msg("the bundle is not valid JSON: {reason}", reason=reason(exc))) from None
         if data.get("format") != BUNDLE_FORMAT:
-            raise InputError("not an efrontier asset bundle (missing format: efrontier-assets)")
+            raise InputError(msg("not an efrontier asset bundle (missing format: efrontier-assets)"))
         items = data.get("assets") or []
         if len(items) > MAX_BUNDLE_ASSETS:
-            raise InputError(f"a bundle may hold at most {MAX_BUNDLE_ASSETS} assets")
+            raise InputError(msg("a bundle may hold at most {n} assets", n=MAX_BUNDLE_ASSETS))
         series = data.get("series") or {}
         # Check everything first, so a bad entry leaves the workspace unchanged.
         staged: list[tuple[AssetSpec, pd.Series | None]] = []
@@ -226,30 +234,32 @@ class Workspace:
             try:
                 spec = AssetSpec.model_validate(item)
             except ValidationError as exc:
-                raise InputError(f"invalid asset in bundle: {exc.errors()[0].get('msg')}") from None
+                raise InputError(msg("invalid asset in bundle: {reason}", reason=exc.errors()[0].get('msg'))) from None
             if spec.key.upper() in seen:
-                raise InputError(f"the bundle lists '{spec.key}' twice")
+                raise InputError(msg("the bundle lists '{key}' twice", key=spec.key))
             seen.add(spec.key.upper())
             if spec.provider not in self.sources:
-                raise InputError(f"'{spec.key}' uses the {spec.provider} source, which is not available here")
+                raise InputError(msg("'{key}' uses the {provider} source, which is not available here", key=spec.key,
+                                     provider=spec.provider))
             existing = self.registry.by_key(spec.key)
             if existing is not None and existing.shared:
-                raise InputError(f"'{spec.key}' is a built-in or shared asset; rename it in the bundle")
+                raise InputError(msg("'{key}' is a built-in or shared asset; rename it in the bundle", key=spec.key))
             if existing is not None and not overwrite and (existing.provider, existing.symbol) != (spec.provider, spec.symbol):
-                raise InputError(f"'{spec.key}' already exists; import with overwrite to replace it")
+                raise InputError(msg("'{key}' already exists; import with overwrite to replace it", key=spec.key))
             values = None
             if spec.provider == "manual":
                 rows = series.get(spec.key)
                 if not rows:
-                    raise InputError(f"the bundle has no data for '{spec.key}'")
+                    raise InputError(msg("the bundle has no data for '{key}'", key=spec.key))
                 if len(rows) > MAX_ROWS:
-                    raise InputError(f"'{spec.key}' has more than {MAX_ROWS} rows")
+                    raise InputError(msg("'{key}' has more than {n} rows", key=spec.key, n=MAX_ROWS))
                 try:
                     values = pd.Series([float(v) for _, v in rows], index=pd.to_datetime([d for d, _ in rows]))
                 except (TypeError, ValueError) as exc:
-                    raise InputError(f"'{spec.key}' has unreadable rows in the bundle: {exc}") from None
+                    raise InputError(msg("'{key}' has unreadable rows in the bundle: {reason}", key=spec.key,
+                                         reason=reason(exc))) from None
                 if not np.isfinite(values.to_numpy()).all() or (values <= 0).any():
-                    raise InputError(f"'{spec.key}' has missing or non-positive values in the bundle")
+                    raise InputError(msg("'{key}' has missing or non-positive values in the bundle", key=spec.key))
                 values = normalise_prices(values)
             staged.append((spec.model_copy(update={"origin": "user"}), values))
         for spec, values in staged:
@@ -323,15 +333,15 @@ class RunResult:
     def key_portfolios(self) -> dict[str, Portfolio]:
         """GMV, maximum Sharpe, maximum DSR, worst-case (DRO), highest return, reference and custom portfolios."""
         f = self.frontier
-        out = {"Min variance (GMV)": f.gmv}
+        out = {N_("Min variance (GMV)"): f.gmv}
         if f.tangency is not None:
-            out["Max Sharpe"] = f.tangency
+            out[N_("Max Sharpe")] = f.tangency
         if self.dsr is not None:
-            out[self.dsr.best.label or "Max DSR"] = self.dsr.best
+            out[self.dsr.best.label or N_("Max DSR")] = self.dsr.best
         if self.dro is not None:
-            out[self.dro.portfolio.label or "Wasserstein DRO"] = self.dro.portfolio
+            out[self.dro.portfolio.label or N_("Wasserstein DRO")] = self.dro.portfolio
         if f.max_return is not None:
-            out["Highest return"] = f.max_return
+            out[N_("Highest return")] = f.max_return
         for ref in self.references.values():
             out[ref.portfolio.label or ref.key] = ref.portfolio
         for name, p in self.customs.items():
@@ -394,8 +404,8 @@ def resolve_assets(
                 continue
         if llm is None:
             raise UnknownAssetError(
-                f"'{text}' is not in the asset registry and no LLM key is available to resolve it; add it with "
-                f"'efrontier assets add \"{text}\"', give an explicit provider:symbol, or set an API key"
+                msg("'{text}' is not in the asset registry and no LLM key is available to resolve it; add it with "
+                    "'efrontier assets add \"{text}\"', give an explicit provider:symbol, or set an API key", text=text)
             )
         others = [lab for j, lab in enumerate(labels) if j != i]
         context = f"Other assets in the same portfolio: {', '.join(others)}." if others else None
@@ -403,8 +413,8 @@ def resolve_assets(
         resolution = workspace.resolver(llm, llm_cfg.max_turns).resolve(text, key_hint=ref.key, context=context)
         if not _decide(resolution, llm_cfg, confirm):
             raise UnconfirmedAssetError(
-                f"the proposal for '{text}' ({resolution.spec.source_ref}, confidence {resolution.confidence:.2f}) "
-                "was not accepted",
+                msg("the proposal for '{text}' ({source}, confidence {confidence}) was not accepted", text=text,
+                    source=resolution.spec.source_ref, confidence=number(resolution.confidence, ".2f")),
                 proposal=resolution,
             )
         stored = workspace.registry.add(resolution.spec)
@@ -413,7 +423,7 @@ def resolve_assets(
     keys = [a.spec.key for a in out]
     dupes = sorted({k for k in keys if keys.count(k) > 1})
     if dupes:
-        raise InputError(f"several references resolve to the same asset key: {', '.join(dupes)}")
+        raise InputError(msg("several references resolve to the same asset key: {dupes}", dupes=listing(dupes)))
     return out
 
 
@@ -445,9 +455,10 @@ def fetch_prices(
         asset_notes: list[str] = []
         currency = series.currency or spec.currency
         if series.currency and spec.currency and series.currency.upper() != spec.currency.upper():
-            asset_notes.append(f"source reports {series.currency} while the registry says {spec.currency}; using {series.currency}")
+            asset_notes.append(msg("source reports {reported} while the registry says {currency}; using {reported}",
+                                   reported=series.currency, currency=spec.currency))
         if series.meta.get("history_truncated_to_365_days"):
-            asset_notes.append("CoinGecko free tier: only the last 365 days are available")
+            asset_notes.append(msg("CoinGecko free tier: only the last 365 days are available"))
         values = series.prices
         if converter is not None:
             values, _, conv_notes = converter.to_base(values, currency, start, end)
@@ -477,7 +488,8 @@ def _name_map(assets: Sequence[ResolvedAsset], keys: Sequence[str]) -> Callable[
             return name
         hit = table.get(str(name).strip().lower())
         if hit is None:
-            raise InputError(f"'{name}' does not match any asset in this run; known keys: {', '.join(keys)}")
+            raise InputError(msg("'{name}' does not match any asset in this run; known keys: {keys}", name=name,
+                                 keys=listing(keys)))
         return hit
 
     return key_of
@@ -501,23 +513,23 @@ def _direct_input_warnings(inputs: MarketInputs) -> list[str]:
     names, vol, corr = inputs.assets, inputs.vol, inputs.corr
     for i, name in enumerate(names):
         if vol[i] == 0:
-            out.append(f"{name} has zero volatility: the optimiser treats it as a riskless asset")
+            out.append(msg("{name} has zero volatility: the optimiser treats it as a riskless asset", name=name))
     for i in range(len(names)):
         for j in range(i + 1, len(names)):
             if vol[i] == 0 or vol[j] == 0:
                 continue
             c = corr[i, j]
             if c > 0.995:
-                out.append(f"{names[i]} and {names[j]} have a correlation of {c:.4f}: the optimiser treats "
-                           "them as near substitutes")
+                out.append(msg("{first} and {second} have a correlation of {correlation}: the optimiser treats them "
+                               "as near substitutes", first=names[i], second=names[j], correlation=number(c, ".4f")))
             elif c < -0.995:
-                out.append(f"{names[i]} and {names[j]} have a correlation of {c:.4f}: a mix of the two is "
-                           "almost riskless")
+                out.append(msg("{first} and {second} have a correlation of {correlation}: a mix of the two is almost "
+                               "riskless", first=names[i], second=names[j], correlation=number(c, ".4f")))
     eig = np.linalg.eigvalsh(inputs.cov)
     if eig[0] <= 1e-10 * max(eig[-1], 1e-300):
-        out.append("the covariance matrix is singular: some mix of these assets has (almost) no risk, so the "
-                   "minimum-variance and maximum-Sharpe portfolios can be extreme; check the volatilities and "
-                   "correlations")
+        out.append(msg("the covariance matrix is singular: some mix of these assets has (almost) no risk, so the "
+                       "minimum-variance and maximum-Sharpe portfolios can be extreme; check the volatilities and "
+                       "correlations"))
     return out
 
 
@@ -558,7 +570,7 @@ def run(
 
         def key_of(name: str) -> str:
             if name not in keys:
-                raise InputError(f"'{name}' is not one of the assets: {', '.join(keys)}")
+                raise InputError(msg("'{name}' is not one of the assets: {keys}", name=name, keys=listing(keys)))
             return name
     else:
         if llm is None and (llm_key or use_env_llm_key):
@@ -599,8 +611,8 @@ def run(
             currencies = {a.spec.key: (a.spec.currency or "?") for a in assets}
             if len(set(currencies.values())) > 1:
                 warnings.append(
-                    "assets are quoted in different currencies and base_currency is null, so returns mix currencies: "
-                    + ", ".join(f"{k} {v}" for k, v in currencies.items())
+                    msg("assets are quoted in different currencies and base_currency is null, so returns mix "
+                        "currencies: {assets}", assets=listing(f"{k} {v}" for k, v in currencies.items()))
                 )
 
     constraints = build_constraints(config, keys, key_of)
@@ -630,7 +642,7 @@ def run(
                     engine="qp", include_inefficient=False,
                 )
             except EfrontierError as exc:
-                warnings.append(f"unconstrained comparison frontier skipped: {exc}")
+                warnings.append(msg("unconstrained comparison frontier skipped: {reason}", reason=reason(exc)))
     cloud = random_portfolios(inputs, constraints, n=config.plot.random_portfolios)
     references: dict[str, Reference] = {}
     if config.analysis.reference_portfolios:
@@ -641,18 +653,20 @@ def run(
                 skipped=skipped,
             )
         except EfrontierError as exc:
-            warnings.append(f"reference portfolios skipped: {exc}")
-        warnings += [f"{REFERENCE_LABELS[key]} reference portfolio skipped: {why}" for key, why in skipped.items()]
+            warnings.append(msg("reference portfolios skipped: {reason}", reason=reason(exc)))
+        warnings += [msg("{portfolio} reference portfolio skipped: {reason}", portfolio=msg(REFERENCE_LABELS[key]),
+                         reason=why)
+                     for key, why in skipped.items()]
     customs = {
         name: build_custom(name, weights, inputs, key_of, config.risk_free_rate, config.analysis.normalise_custom)
         for name, weights in config.analysis.custom_portfolios.items()
     }
     dsr, dsr_note = _deflated_sharpe(config, inputs, frontier, estimation, progress)
     if dsr is None and dsr_note and config.analysis.dsr.enabled and estimation is not None:
-        warnings.append(f"deflated Sharpe ratio skipped: {dsr_note}")
+        warnings.append(msg("deflated Sharpe ratio skipped: {reason}", reason=dsr_note))
     dro, dro_note = _robust(config, inputs, frontier, estimation, progress)
     if dro is None and dro_note and config.analysis.dro.enabled and estimation is not None:
-        warnings.append(f"Wasserstein DRO skipped: {dro_note}")
+        warnings.append(msg("Wasserstein DRO skipped: {reason}", reason=dro_note))
     result = RunResult(
         config=config,
         assets=assets,
@@ -684,11 +698,11 @@ def _deflated_sharpe(config: RunConfig, inputs: MarketInputs, frontier: Frontier
     """The maximum-DSR portfolio, or None with the reason."""
     c = config.analysis.dsr
     if not c.enabled:
-        return None, "switched off in the settings"
+        return None, msg("switched off in the settings")
     if estimation is None:
-        return None, "it needs price history (returns over time); direct inputs have none"
+        return None, msg("it needs price history (returns over time); direct inputs have none")
     if not frontier.efficient:
-        return None, "the frontier has no efficient portfolios"
+        return None, msg("the frontier has no efficient portfolios")
     progress("scoring the deflated Sharpe ratio ...")
     try:
         settings = DSRSettings(sr0_from=c.sr0_from, trials=c.trials, trials_variance=c.trials_variance,
@@ -696,7 +710,7 @@ def _deflated_sharpe(config: RunConfig, inputs: MarketInputs, frontier: Frontier
         return compute_dsr(estimation.returns, inputs, frontier, estimation.periods_per_year,
                            config.risk_free_rate, settings), None
     except EfrontierError as exc:
-        return None, str(exc)
+        return None, reason(exc)
 
 
 def _robust(config: RunConfig, inputs: MarketInputs, frontier: FrontierResult,
@@ -704,9 +718,9 @@ def _robust(config: RunConfig, inputs: MarketInputs, frontier: FrontierResult,
     """The worst-case (Wasserstein DRO) portfolio and robust frontier, or None with the reason."""
     c = config.analysis.dro
     if not c.enabled:
-        return None, "switched off in the settings"
+        return None, msg("switched off in the settings")
     if estimation is None:
-        return None, "it needs price history (returns over time); direct inputs have none"
+        return None, msg("it needs price history (returns over time); direct inputs have none")
     progress("solving the Wasserstein DRO portfolio ...")
     try:
         settings = DROSettings(radius=c.radius, radius_unit=c.radius_unit, risk_aversion=c.risk_aversion,
@@ -714,7 +728,7 @@ def _robust(config: RunConfig, inputs: MarketInputs, frontier: FrontierResult,
         return compute_dro(estimation.returns, inputs, frontier, estimation.periods_per_year,
                            config.risk_free_rate, settings), None
     except EfrontierError as exc:
-        return None, str(exc)
+        return None, reason(exc)
 
 
 def build_custom(
@@ -733,7 +747,7 @@ def build_custom(
     total = float(w.sum())
     if abs(total - 1.0) > 1e-6:
         if not normalise or abs(total) < 1e-12:
-            raise InputError(f"weights of '{name}' sum to {total:.6g}, not 1")
+            raise InputError(msg("weights of '{name}' sum to {total}, not 1", name=name, total=number(total, ".6g")))
         w = w / total
     return Portfolio.from_weights(w, inputs, rf, name)
 

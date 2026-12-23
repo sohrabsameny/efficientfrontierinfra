@@ -25,12 +25,13 @@ from dataclasses import asdict, dataclass
 import numpy as np
 import pandas as pd
 
+from ..i18n import N_, msg, number
 from .common import (
     MarketData, MethodResult, base_vector, decision_dates, policy_result, shrunk_covariance, weights_table)
 from .solver import MeanVariance
 
 KEY = "causal"
-TITLE = "Causal graph portfolio"
+TITLE = N_("Causal graph portfolio")
 
 
 @dataclass
@@ -127,7 +128,7 @@ def run(market: MarketData, settings: CausalSettings | None = None, weights: dic
     look = max(s.lookback_weeks, 5 * n)
     dates = decision_dates(market, look * 5, TITLE)
     solver = MeanVariance(market.constraints)
-    main, bench = "Causal covariance", "Correlation covariance"
+    main, bench = N_("Causal covariance"), N_("Correlation covariance")
     decisions = {main: {}, bench: {}, "Equal weight": {}}
     last = {k: np.full(n, 1.0 / n) for k in decisions}
     order, equal = None, base_vector(market, None)
@@ -142,16 +143,17 @@ def run(market: MarketData, settings: CausalSettings | None = None, weights: dic
             decisions[name][d] = last[name]
         decisions["Equal weight"][d] = equal
     edges = [{"cause": assets[j], "effect": assets[i], "when": when, "strength": m[i, j], "t": t[i, j]}
-             for m, t, when in ((b, tb, "same week"), (a, ta, "next week")) for i in range(n) for j in range(n) if m[i, j]]
+             for m, t, when in ((b, tb, N_("same week")), (a, ta, N_("next week"))) for i in range(n) for j in range(n) if m[i, j]]
     edges = pd.DataFrame(edges, columns=["cause", "effect", "when", "strength", "t"])
     edges = edges.reindex(edges["t"].abs().sort_values(ascending=False).index).reset_index(drop=True)
     same = int((edges["when"] == "same week").sum())
 
     def detail(m: dict) -> str:
-        return (f"{same} same-week and {len(edges) - same} next-week links now; volatility "
-                f"{m[main].get('volatility') or 0:.2%} against {m[bench].get('volatility') or 0:.2%}")
+        return msg("{same} same-week and {next} next-week links now; volatility {volatility} against {base}", same=same,
+                   next=len(edges) - same, volatility=number(m[main].get("volatility") or 0, ".2%"),
+                   base=number(m[bench].get("volatility") or 0, ".2%"))
 
     return policy_result(KEY, TITLE, market, asdict(s), decisions, main, bench, 1,
-                         "Growth over the correlation covariance", detail, s.cost_bp,
+                         msg("Growth over the correlation covariance"), detail, s.cost_bp,
                          tables={"links": edges, "weights": weights_table(assets, market.names, last)},
                          extras={"order": [assets[i] for i in order]})

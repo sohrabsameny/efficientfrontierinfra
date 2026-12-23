@@ -16,6 +16,7 @@ from datetime import date
 import pandas as pd
 
 from ..errors import DataUnavailableError
+from ..i18n import msg
 from .base import DataSource, PriceSeries, require_data, utc_today
 from .http import get_json, make_session
 
@@ -31,7 +32,7 @@ class CoinGeckoSource(DataSource):
         self.api_key = api_key if api_key is not None else os.environ.get("COINGECKO_API_KEY")
         plan = (plan or os.environ.get("COINGECKO_PLAN") or ("demo" if self.api_key else "public")).lower()
         if plan not in ("public", "demo", "pro"):
-            raise DataUnavailableError("COINGECKO_PLAN must be public, demo or pro")
+            raise DataUnavailableError(msg("COINGECKO_PLAN must be public, demo or pro"))
         self.plan = plan
         self.vs_currency = vs_currency.lower()
         self.base = PRO_BASE if plan == "pro" else PUBLIC_BASE
@@ -58,7 +59,7 @@ class CoinGeckoSource(DataSource):
         )
         points = data.get("prices") if isinstance(data, dict) else None
         if not points:
-            raise DataUnavailableError(f"coingecko returned no prices for '{coin_id}'")
+            raise DataUnavailableError(msg("coingecko returned no prices for '{symbol}'", symbol=coin_id))
         frame = pd.DataFrame(points, columns=["ts", "price"])
         stamps = pd.to_datetime(frame["ts"], unit="ms", utc=True).dt.tz_convert(None)
         frame["date"] = stamps.dt.normalize()

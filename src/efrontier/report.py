@@ -41,6 +41,7 @@ import pandas as pd
 
 from . import __version__, glossary
 from .analytics import risk_contributions
+from .i18n import day, in_english, msg
 from .plotting import (
     chart_data,
     correlation_png,
@@ -81,6 +82,7 @@ def _clean(obj):
     return obj
 
 
+@in_english
 def build_report(result: RunResult) -> dict:
     inputs, f = result.inputs, result.frontier
     assets = list(inputs.assets)
@@ -153,10 +155,10 @@ def _asset_rows(result: RunResult) -> dict:
     base = result.config.data.base_currency
     for a in result.assets:
         c = cov.get(a.spec.key, {})
-        hist = f"{c.get('first_date', '')} to {c.get('last_date', '')}" if c else ""
+        hist = msg("{start} to {end}", start=day(c["first_date"]), end=day(c["last_date"])) if c else ""
         currency = a.spec.currency or ""
         if base and currency and currency.upper() != base.upper():
-            currency = f"{currency} (converted to {base})"
+            currency = msg("{currency} (converted to {base})", currency=currency, base=base)
         source = a.spec.source_ref
         if a.spec.provider == "csv":  # a file path can be long; the file name is enough in tables
             source = f"csv:{Path(a.spec.symbol.split('#')[0]).name}"
@@ -230,6 +232,7 @@ def write_outputs(result: RunResult, target: str | Path, timestamped: bool = Tru
     return paths
 
 
+@in_english
 def csv_tables(result: RunResult) -> dict[str, bytes]:
     """The CSV tables of a run as bytes, keyed by file name (for downloads without writing files)."""
     assets = list(result.inputs.assets)

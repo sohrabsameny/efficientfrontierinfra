@@ -6,10 +6,14 @@ import numpy as np
 import pandas as pd
 
 from .errors import InputError
+from .i18n import msg
 
 #: Frequencies a return series can be measured at, finest first.
 ORDER = ("daily", "weekly", "monthly", "quarterly", "annual")
 RANK = {f: i for i, f in enumerate(ORDER)}
+#: The same as words for messages.
+WORDS = {"daily": msg("daily"), "weekly": msg("weekly"), "monthly": msg("monthly"), "quarterly": msg("quarterly"),
+         "annual": msg("annual")}
 #: Return periods per year for fixed-length frequencies (daily is inferred from the dates).
 PERIODS_PER_YEAR = {"weekly": 365.25 / 7.0, "monthly": 12.0, "quarterly": 4.0, "annual": 1.0}
 #: Days a period's last observation may fall before the period end and still count as complete.
@@ -60,8 +64,8 @@ def periods_per_year(frequency: str, index: pd.DatetimeIndex | None = None) -> f
     if frequency in PERIODS_PER_YEAR:
         return PERIODS_PER_YEAR[frequency]
     if index is None or len(index) < 2:
-        raise InputError("daily data needs at least two dates to infer the number of periods per year")
+        raise InputError(msg("daily data needs at least two dates to infer the number of periods per year"))
     span_years = (index[-1] - index[0]).days / 365.25
     if span_years <= 0:
-        raise InputError("price history is too short to infer the number of periods per year")
+        raise InputError(msg("price history is too short to infer the number of periods per year"))
     return (len(index) - 1) / span_years

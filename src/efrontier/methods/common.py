@@ -26,6 +26,7 @@ from ..data.fx import cash_rates
 from ..dsr import _ndtr, expected_max, sample_moments
 from ..errors import EfrontierError, InputError
 from ..estimation import align_prices, ledoit_wolf_constant_correlation
+from ..i18n import Name, Number, Text, msg, number, reason
 from ..model import Constraints
 
 DAYS = 252  # trading days a year on the common calendar
@@ -104,11 +105,14 @@ def daily_rf(workspace, dates: pd.DatetimeIndex, fixed: float,
     try:
         rates, label = cash_rates(workspace, base, dates[0].date() - timedelta(days=15), dates[-1].date())
         rate = rates.reindex(dates.union(rates.index)).sort_index().ffill().reindex(dates)
-        return accrue(rate.bfill().fillna(fixed), dates), f"{label}, day by day", []
+        return accrue(rate.bfill().fillna(fixed), dates), msg("{rate}, day by day", rate=label), []
     except EfrontierError as exc:
-        what = "3-month T-bill" if (base or "USD") == "USD" else f"short-term {base}"
-        return (accrue(fixed, dates), f"fixed {fixed:.2%}",
-                [f"the {what} rate could not be fetched ({exc}); cash earns the fixed {fixed:.2%} a year"])
+        rate = number(fixed, ".2%")
+        note = (msg("the 3-month T-bill rate could not be fetched ({reason}); cash earns the fixed {rate} a year",
+                    reason=reason(exc), rate=rate) if (base or "USD") == "USD" else
+                msg("the short-term {currency} rate could not be fetched ({reason}); cash earns the fixed {rate} a "
+                    "year", currency=base, reason=reason(exc), rate=rate))
+        return accrue(fixed, dates), msg("fixed {rate}", rate=rate), [note]
 
 
 def load_market(config, workspace, years: float, end: date | None = None, progress: Progress = _quiet,
@@ -118,32 +122,33 @@ def load_market(config, workspace, years: float, end: date | None = None, progre
     Cash earns the short-term rate of the base currency (``cash="tbill"``: the 3-month T-bill for US dollars,
     see ``efrontier.data.fx``; the config's risk-free rate where there is none) or the config's risk-free rate throughout (``cash="fixed"``)."""
     if cash not in ("tbill", "fixed"):
-        raise InputError(f"cash must be 'tbill' or 'fixed', not '{cash}'")
+        raise InputError(msg("cash must be 'tbill' or 'fixed', not '{cash}'", cash=cash))
     if not 0 < years <= 60:
-        raise InputError("the history must be longer than zero and at most 60 years")
+        raise InputError(msg("the history must be longer than zero and at most 60 years"))
     from ..pipeline import _name_map, fetch_prices, resolve_assets
     from ..rolling import _constraints
 
     if config.moments is not None:
-        raise InputError("these methods need price history; direct inputs have none")
+        raise InputError(msg("these methods need price history; direct inputs have none"))
     end = end or config.period.window()[1]
     start = end - timedelta(days=round(years * 365.25))
     assets = resolve_assets(config.assets, workspace)
     if len(assets) < 2:
-        raise InputError("choose at least two assets")
+        raise InputError(msg("choose at least two assets"))
     keys = tuple(a.spec.key for a in assets)
     key_of = _name_map(assets, keys)
-    progress("fetching prices")
+    progress(msg("fetching prices"))
     raw, _, _, names = fetch_prices(assets, workspace, start - timedelta(days=10), end,
                                     base_currency=config.data.base_currency, refresh=config.data.refresh)
     frame, _, warnings = align_prices(raw, start, end)
     frame = frame[list(keys)]
     if len(frame) < DAYS:
-        raise InputError(f"the assets share only {len(frame)} days of prices; these methods need at least a year")
+        raise InputError(msg("the assets share only {n} days of prices; these methods need at least a year",
+                             n=len(frame)))
     constraints, notes = _constraints(config, keys, key_of)
     fixed = float(config.risk_free_rate or 0.0)
     if cash == "fixed":
-        rf, rf_source, rf_notes = accrue(fixed, frame.index), f"fixed {fixed:.2%}", []
+        rf, rf_source, rf_notes = accrue(fixed, frame.index), msg("fixed {rate}", rate=number(fixed, ".2%")), []
     else:
         rf, rf_source, rf_notes = daily_rf(workspace, frame.index, fixed, config.data.base_currency)
     return MarketData(frame, rf, {k: names.get(k, k) for k in keys}, rf_source, constraints,
@@ -310,19 +315,32 @@ def verdict(test: dict, gain: float | None = None) -> str:
     arithmetic daily gain and a difference in compound growth can differ in sign when the volatilities differ."""
     dsr = test.get("dsr")
     if dsr is None:
-        return "too little data to test the gain"
+        return msg("too little data to test the gain")
     confidence = test.get("confidence", 0.95)
+    text = dsr_text(dsr, confidence)
     if (gain if gain is not None else test.get("active_return") or 0.0) < 0:
-        return f"it trails its benchmark (DSR {dsr_text(dsr, confidence)})"
+        return msg("it trails its benchmark (DSR {dsr})", dsr=text)
     if test.get("passes"):
-        return f"the gain is more than luck (DSR {dsr_text(dsr, confidence)})"
-    return f"the gain could be luck (DSR {dsr_text(dsr, confidence)}, needs {confidence:.0%})"
+        return msg("the gain is more than luck (DSR {dsr})", dsr=text)
+    return msg("the gain could be luck (DSR {dsr}, needs {confidence})", dsr=text, confidence=number(confidence, ".0%"))
 
 
-def dsr_text(dsr: float, confidence: float = 0.95) -> str:
+def dsr_text(dsr: float, confidence: float = 0.95) -> Number:
     """A DSR as a percentage, with a decimal when whole percents would hide which side of the line it is on."""
-    whole = f"{dsr:.0%}"
-    return f"{dsr:.1%}" if whole == f"{confidence:.0%}" and dsr < confidence else whole
+    whole = number(dsr, ".0%")
+    return number(dsr, ".1%") if whole == number(confidence, ".0%") and dsr < confidence else whole
+
+
+def points(fraction: float | None, digits: int = 2) -> Number:
+    """A difference of two rates in percentage points, with its sign."""
+    return number((fraction or 0.0) * 100, f"+.{digits}f")
+
+
+def sharpe_text(a: dict, b: dict) -> Text:
+    """The usual headline: growth and Sharpe ratio of a strategy against its benchmark."""
+    return msg("{points} points a year; Sharpe {sharpe} against {base}",
+               points=points((a.get("cagr") or 0.0) - (b.get("cagr") or 0.0)),
+               sharpe=number(a.get("sharpe") or 0, ".2f"), base=number(b.get("sharpe") or 0, ".2f"))
 
 
 # --------------------------------------------------------------------------- result
@@ -351,7 +369,8 @@ class MethodResult:
 
     def summary(self) -> str:
         h = self.headline
-        return f"{self.title}: {h.get('label', '')} {h.get('text', '')}; {self.gain_verdict}".strip()
+        return msg("{method}: {label} {text}; {verdict}", method=Name(self.title), label=h.get("label", ""),
+                   text=h.get("text", ""), verdict=self.gain_verdict)
 
     @property
     def gain_verdict(self) -> str:
@@ -419,8 +438,8 @@ def decision_dates(market: MarketData, warmup: int, title: str, need: int = 12) 
     pos = {d: i for i, d in enumerate(market.returns.index)}
     dates = [d for d in month_ends(market.returns.index) if pos[d] + 1 >= warmup]
     if len(dates) < need:
-        raise InputError(f"{title} needs {warmup} shared days of prices and {need} months after them; these assets "
-                         f"share {len(pos)} days")
+        raise InputError(msg("{method} needs {days} shared days of prices and {months} months after them; these "
+                             "assets share {n} days", method=Name(title), days=warmup, months=need, n=len(pos)))
     return dates
 
 
@@ -439,7 +458,7 @@ def policy_result(key: str, title: str, market: MarketData, settings: dict, deci
     diff = (a.get("cagr") or 0.0) - (b.get("cagr") or 0.0)
     headline = {
         "value": diff, "unit": "points a year", "label": label,
-        "text": f"{diff * 100:+.2f} points a year; Sharpe {a.get('sharpe') or 0:.2f} against {b.get('sharpe') or 0:.2f}",
+        "text": sharpe_text(a, b),
         "detail": detail(strategies) if callable(detail) else detail,
     }
     return MethodResult(key, title, tuple(market.assets), dict(market.names), start.date(), rets.index[-1].date(),

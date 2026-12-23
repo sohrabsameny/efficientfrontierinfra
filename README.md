@@ -1,6 +1,8 @@
-# efrontier v0.14: efficient frontier infrastructure
+# efrontier v0.15: efficient frontier infrastructure
 
 [![tests](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml/badge.svg)](https://github.com/sohrabsameny/efficientfrontierinfra/actions/workflows/tests.yml)
+
+**English** · [العربية](README.ar.md) · [简体中文](README.zh.md) · [فارسی](README.fa.md)
 
 Builds and plots the **efficient frontier** (expected return against standard deviation) for any
 set of assets: market data, official series from FRED, products with a fixed yearly growth, your
@@ -18,7 +20,8 @@ nonlinear shrinkage, hierarchical risk parity, causal graphs, a goals-based plan
 portfolio and an overfitting audit of all the others) are each tested after trading costs
 against a benchmark of their own, with a deflated Sharpe test of the gain. Everything can be computed
 in **US dollars, Chinese yuan, Japanese yen, euros or British pounds**, whatever currency an asset
-trades in. And every phrase on the screen **explains itself**: rest the pointer on it.
+trades in. The app speaks **English, Arabic, Chinese (simplified) and Persian**, and every phrase on the
+screen **explains itself** in the language you read: rest the pointer on it.
 
 New assets can also be described in plain words ("Emaar Properties", "the Arbitrum token"): with a
 Claude or OpenRouter key, an LLM agent identifies the instrument and the data source. Prices always
@@ -97,7 +100,16 @@ paragraphs, what it is and how to use it here, with a link to Wikipedia or to th
 inside a sentence have a dotted line below them. The question marks beside settings and figures show the
 same text by keyboard and on touch screens. A switch at the foot of each page turns the cards off. The
 downloaded HTML pages carry them too, offline. The texts are plain Markdown in
-`src/efrontier/glossary/terms/`, one file per topic, and the tests check that no phrase is left without one.
+`src/efrontier/glossary/terms/`, one file per topic and language, and the tests check that no phrase is left without one.
+
+**Four languages.** The app opens in the language of the browser: English, العربية, 简体中文 or فارسی. The list in the
+header changes it at any time, keeps every setting and result, and is remembered in a cookie that holds nothing else;
+`?lang=fa` in an address opens the app in that language. Everything follows: menus, settings, messages, tables, charts and
+their buttons, the 587 learning texts with links to the Wikipedia of the language, both guides, and what you download to read,
+the HTML report, the through-time page and the PNG charts. Arabic and Persian pages run from right to left, Persian ones with
+Persian digits and separators, Chinese ones with Chinese punctuation and dates, and your own files may use the digits, dates and
+column names of any of them. Tickers, names of funds, citations and formulas stay as they are, and so do files for other
+programs (CSV, JSON, YAML), the command line and the REST API, which are in English.
 
 The app follows the visitor's light or dark setting, and so do the charts.
 
@@ -160,18 +172,18 @@ Each run writes a timestamped folder under `runs/` (the version is in every file
 
 | File | Content |
 | --- | --- |
-| `frontier_v0.14.html` | Interactive report with every chart and table (light and dark themes, works offline) |
-| `frontier_v0.14.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
-| `dsr_v0.14.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
-| `dro_v0.14.png`, `robust_frontier_v0.14.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
-| `weights_v0.14.png`, `risk_v0.14.png` | Weights and risk contributions along the efficient frontier |
-| `correlation_v0.14.png` | Correlation heatmap |
-| `history_v0.14.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
-| `frontier_points_v0.14.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
-| `portfolios_v0.14.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
-| `dro_path_v0.14.csv`, `robust_frontier_v0.14.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
-| `asset_inputs_v0.14.csv`, `correlation_v0.14.csv`, `growth_v0.14.csv` | Inputs and statistics per asset, correlations, growth paths |
-| `report_v0.14.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
+| `frontier_v0.15.html` | Interactive report with every chart and table (light and dark themes, works offline) |
+| `frontier_v0.15.png` | Frontier with assets, GMV, maximum Sharpe, Max DSR, Wasserstein DRO, reference and your portfolios, capital market line |
+| `dsr_v0.15.png` | Deflated Sharpe ratio and PSR(0) of every frontier portfolio (with price history) |
+| `dro_v0.15.png`, `robust_frontier_v0.15.png` | Minimax weights against the Wasserstein radius with the cross-validation; the robust frontier (with price history) |
+| `weights_v0.15.png`, `risk_v0.15.png` | Weights and risk contributions along the efficient frontier |
+| `correlation_v0.15.png` | Correlation heatmap |
+| `history_v0.15.png` | Growth of 1 and drawdowns of the key portfolios (with price history) |
+| `frontier_points_v0.15.csv` | Every frontier portfolio: return, volatility, Sharpe ratio, weights, risk contributions, DSR |
+| `portfolios_v0.15.csv` | Key portfolios with VaR, ES, diversification ratio, effective N, in-sample history measures, DSR and worst cases |
+| `dro_path_v0.15.csv`, `robust_frontier_v0.15.csv` | The minimax portfolio at every radius with each fold's out-of-sample cost; the robust frontier |
+| `asset_inputs_v0.15.csv`, `correlation_v0.15.csv`, `growth_v0.15.csv` | Inputs and statistics per asset, correlations, growth paths |
+| `report_v0.15.json` | Everything above plus the configuration, data coverage, estimator diagnostics, the DSR benchmark and the DRO radius |
 
 ## Your own data
 
@@ -188,7 +200,8 @@ efrontier frontier SPY AGG MYFUND --frequency auto --rf 0.04
 
 The full rules, the web-app steps, Python and REST examples and a troubleshooting table are in
 **[the guide to adding assets](src/efrontier/docs/adding_assets.md)** (also on the app's Guide
-page). `examples/own_data/` has three synthetic files in different formats to try.
+page), in [Arabic](src/efrontier/docs/adding_assets.ar.md), [Chinese](src/efrontier/docs/adding_assets.zh.md) and
+[Persian](src/efrontier/docs/adding_assets.fa.md) too. `examples/own_data/` has three synthetic files in different formats to try.
 
 ## Market assets and the LLM
 
@@ -272,7 +285,8 @@ time, the same maximum-DSR search on each rolling window's prices alone; and bes
 fourteen methods tested after costs, with the deflated Sharpe ratio of each backtest's gain over a
 benchmark of its own.
 **[How the frontier is computed](src/efrontier/docs/method.md)** has every
-formula, the measures in the tables and where the estimates mislead.
+formula, the measures in the tables and where the estimates mislead (also in [Arabic](src/efrontier/docs/method.ar.md),
+[Chinese](src/efrontier/docs/method.zh.md) and [Persian](src/efrontier/docs/method.fa.md)).
 
 ## Deploy on Streamlit Community Cloud
 
@@ -386,15 +400,33 @@ src/efrontier/
   plotting.py         matplotlib and Plotly charts, HTML report
   report.py           output files
   cli.py, service.py  command line, REST API
-  webapp/             Streamlit app: app.py, app_pages/, components.py, methods_ui.py, learn.py, state.py
-  docs/               adding_assets.md, method.md (also shown in the app)
-  glossary/           terms/*.md: the learning texts, one file per topic; hover.js: the cards; lookup and search
+  webapp/             Streamlit app: app.py, app_pages/, components.py, methods_ui.py, learn.py, state.py; languages.py,
+                      display.py, page.js and page.css: the switch of language, tables and layout in both directions
+  i18n.py             languages: texts, numbers, dates and lists in the language in use; typography.py: fonts and charts
+  locale/             ar.json, zh.json, fa.json: English text to translation; fonts/
+  docs/               adding_assets.md, method.md (also shown in the app), each in four languages
+  glossary/           terms/: the learning texts, one file per topic and language; hover.js: the cards; lookup and search
 configs/              example configurations
-scripts/              catalogue_bot.py, run by the catalogue workflow
+scripts/              translations.py: what is left to translate; fonts.py; catalogue_bot.py, run by the catalogue workflow
 .github/              tests and catalogue workflows; the asset suggestion form
 examples/own_data/    synthetic files in several formats
 tests/                offline tests; tests/test_live.py calls the real APIs
 ```
+
+## Translations
+
+The English text in the code is the key of its translation: `tr("Compute frontier")` looks in
+`src/efrontier/locale/<language>.json`. After a change of a text, or for a new one:
+
+```bash
+python scripts/translations.py           # what is missing or odd, for every language
+```
+
+The learning texts are in `glossary/terms/<language>/<topic>.md` and the guides in `docs/<guide>.<language>.md`. The tests fail
+while a text, an entry or a guide is missing, a value got lost, a page still shows English, or a translation leaves the style
+of its language, such as Latin commas in Arabic or a missing half-space in Persian. `i18n.py` explains the few signs in a text.
+The fonts for Arabic script and for Chinese PNG charts are parts of Vazirmatn, Noto Sans Arabic and Noto Sans SC
+(SIL Open Font License, in `locale/fonts/`).
 
 ## Tests
 

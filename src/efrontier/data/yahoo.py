@@ -13,6 +13,7 @@ import logging
 from datetime import date, timedelta
 
 from ..errors import DataUnavailableError
+from ..i18n import msg, reason
 from .base import DataSource, PriceSeries, require_data
 
 _META_KEYS = (
@@ -44,7 +45,7 @@ def _yf():
     try:
         import yfinance as yf
     except ImportError as exc:  # pragma: no cover - hard dependency
-        raise DataUnavailableError("the yahoo source needs yfinance: pip install yfinance") from exc
+        raise DataUnavailableError(msg("the yahoo source needs yfinance: pip install yfinance")) from exc
     return yf
 
 
@@ -73,9 +74,10 @@ class YahooSource(DataSource):
                     e = (end + timedelta(days=1)).isoformat() if end else None
                     df = ticker.history(start=s, end=e, **kwargs)
         except Exception as exc:  # yfinance raises a variety of exception types
-            raise DataUnavailableError(f"yahoo: no data for '{symbol}' ({exc.__class__.__name__}: {exc})") from exc
+            raise DataUnavailableError(msg("yahoo: no data for '{symbol}' ({error}: {reason})", symbol=symbol,
+                                           error=exc.__class__.__name__, reason=reason(exc))) from exc
         if df is None or df.empty or "Close" not in df:
-            raise DataUnavailableError(f"yahoo returned no prices for '{symbol}'")
+            raise DataUnavailableError(msg("yahoo returned no prices for '{symbol}'", symbol=symbol))
         meta: dict = {}
         with contextlib.suppress(Exception):
             raw = ticker.history_metadata or {}
@@ -102,7 +104,8 @@ class YahooSource(DataSource):
             with _quiet_yfinance():
                 quotes = list(yf.Search(query, max_results=limit, news_count=0).quotes or [])
         except Exception as exc:
-            raise DataUnavailableError(f"yahoo search failed for '{query}': {exc}") from exc
+            raise DataUnavailableError(msg("yahoo search failed for '{query}': {reason}", query=query,
+                                           reason=reason(exc))) from exc
         out = []
         for q in quotes[:limit]:
             sym = q.get("symbol")

@@ -1,7 +1,6 @@
 # Adding assets, including your own data
 
-efrontier v0.8. This guide covers every way to bring an asset into a frontier, with exact rules for
-files of your own.
+This guide covers every way to bring an asset into a frontier, with exact rules for files of your own.
 
 ## Which way to use
 
@@ -37,7 +36,8 @@ Templates with twelve illustrative rows are on the *Add assets* page and from
    `timestamp`, `period`, `month`, `day`, `as_of`) or by its content. The value column is found by
    its name (for prices: `adj close`, `close`, `price`, `nav`, `value`, `level`, `index`; for
    returns: `return`, `returns`, `return_pct`, `ret`, `r`, `performance`, `perf`, `value`), or it
-   is the only numeric column. Names are not case sensitive.
+   is the only numeric column. The usual names in Arabic, Chinese and Persian are known too, such as
+   `التاريخ`, `日期` or `قیمت`. Names are not case sensitive.
 3. **No header row?** Also fine: the first column is read as dates and the second as values.
 4. **Dates.** ISO dates (`2024-01-31`) are safest. Also read: `20240131`, `31/01/2024`,
    `01/31/2024`, `31.01.2024`, `Jan 31 2024` and Excel date cells. When dates such as `03/04/2024`
@@ -46,7 +46,8 @@ Templates with twelve illustrative rows are on the *Add assets* page and from
    know. Rows may run oldest first or newest first.
 5. **Numbers.** A decimal point or a decimal comma (`1.5` or `1,5`), thousands separators
    (`1,234.5` or `1.234,5`), signs such as `%`, `$`, `€`, `£`, `¥`, `₹`, `AED`, `USD`, `EUR`, `GBP`
-   (removed), brackets for negatives (`(2.5)` is -2.5) and the typographic minus all work.
+   (removed), brackets for negatives (`(2.5)` is -2.5) and the typographic minus all work, and so do
+   Persian and Arabic digits.
 6. **What the values are.** Say it explicitly, because the numbers alone cannot tell:
    * *Prices or index levels*: prices, NAVs or index values, all positive. Use total-return or
      dividend-adjusted values when you have them, otherwise income is missing from the returns.

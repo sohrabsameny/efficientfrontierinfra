@@ -22,6 +22,7 @@ from typing import Sequence
 import numpy as np
 
 from ..errors import InfeasibleError, InputError, OptimisationError
+from ..i18n import Text, listing, msg, number
 from ..model import Constraints, FrontierResult, MarketInputs, Portfolio
 from .analytic import default_vol_cap
 
@@ -38,7 +39,7 @@ def _cvxpy():
     try:
         import cvxpy as cp
     except ImportError as exc:  # pragma: no cover - cvxpy is a hard dependency
-        raise OptimisationError("cvxpy is required for the qp engine: pip install cvxpy") from exc
+        raise OptimisationError(msg("cvxpy is required for the qp engine: pip install cvxpy")) from exc
     return cp
 
 
@@ -77,6 +78,13 @@ def clean_weights(w: np.ndarray, constraints: Constraints) -> np.ndarray:
     return w
 
 
+INFEASIBLE, UNBOUNDED, UNATTAINED = msg("infeasible"), msg("unbounded"), msg("unattained")
+
+
+def _status(what: str, status: str) -> Text:
+    return msg("{what}: solver status {status}", what=what, status=status)
+
+
 class _Model:
     """Compiled cvxpy problems sharing one weight variable and one constraint set."""
 
@@ -96,7 +104,8 @@ class _Model:
         installed = set(cp.installed_solvers())
         if solver:
             if solver.upper() not in installed:
-                raise InputError(f"solver '{solver}' is not installed; available: {', '.join(sorted(installed))}")
+                raise InputError(msg("solver '{solver}' is not installed; available: {installed}", solver=solver,
+                                     installed=listing(sorted(installed))))
             self.solvers = [solver.upper()]
         else:
             self.solvers = [s for s in SOLVER_ORDER if s in installed] or sorted(installed)
@@ -147,41 +156,41 @@ class _Model:
                 self.stats["solver_used"].add(name)
                 return "optimal"
             if status in (cp.INFEASIBLE, cp.INFEASIBLE_INACCURATE):
-                return "infeasible"
+                return INFEASIBLE
             if status in (cp.UNBOUNDED, cp.UNBOUNDED_INACCURATE):
-                return "unbounded"
-            last = f"{name}: status {status}"
-        raise OptimisationError(f"{what}: no solver returned a solution ({last})")
+                return UNBOUNDED
+            last = msg("{solver}: status {status}", solver=name, status=status)
+        raise OptimisationError(msg("{what}: no solver returned a solution ({last})", what=what, last=last))
 
     def portfolio(self, w: np.ndarray, rf: float | None, label: str | None = None) -> Portfolio:
         return Portfolio.from_weights(clean_weights(w, self.constraints), self.inputs, rf, label)
 
     def min_variance(self) -> np.ndarray:
         cp = self.cp
-        status = self.solve(cp.Problem(cp.Minimize(self.risk), self.base), "minimum-variance portfolio")
+        status = self.solve(cp.Problem(cp.Minimize(self.risk), self.base), what := msg("minimum-variance portfolio"))
         if status == "infeasible":
-            raise InfeasibleError("the constraints admit no portfolio (check bounds and group limits)")
+            raise InfeasibleError(msg("the constraints admit no portfolio (check bounds and group limits)"))
         if status != "optimal":
-            raise OptimisationError(f"minimum-variance portfolio: solver status {status}")
+            raise OptimisationError(_status(what, status))
         return np.asarray(self.w.value, dtype=float)
 
     def extreme_return(self, maximise: bool) -> float | None:
         """Highest (or lowest) feasible expected return, or None when unbounded."""
         cp = self.cp
         objective = cp.Maximize(self.ret) if maximise else cp.Minimize(self.ret)
-        status = self.solve(cp.Problem(objective, self.base), "extreme-return portfolio")
+        status = self.solve(cp.Problem(objective, self.base), what := msg("extreme-return portfolio"))
         if status == "unbounded":
             return None
         if status != "optimal":
-            raise OptimisationError(f"extreme-return portfolio: solver status {status}")
+            raise OptimisationError(_status(what, status))
         return float(self.inputs.mu @ self.w.value)
 
     def at_return(self, r: float, upward: bool = True) -> np.ndarray:
         self.r.value = float(r)
         problem = self._up if upward else self._down
-        status = self.solve(problem, f"frontier point at return {r:.6g}")
+        status = self.solve(problem, what := msg("frontier point at return {value}", value=number(r, ".6g")))
         if status != "optimal":
-            raise OptimisationError(f"frontier point at return {r:.6g}: solver status {status}")
+            raise OptimisationError(_status(what, status))
         return np.asarray(self.w.value, dtype=float)
 
     def return_for_volatility(self, r0: float, vol0: float, cap: float, upward: bool) -> float:
@@ -209,7 +218,7 @@ class _Model:
                 hi_r = mid
         return 0.5 * (lo_r + hi_r)
 
-    def max_ratio(self, numerator: np.ndarray, what: str = "maximum-ratio portfolio") -> tuple[np.ndarray | None, str]:
+    def max_ratio(self, numerator: np.ndarray, what: str) -> tuple[np.ndarray | None, str]:
         """Maximise ``numerator'w / sqrt(w'Sw)`` under the constraints (homogenised to a QP).
 
         With ``numerator = mu - rf`` this is the tangency (maximum-Sharpe) portfolio; with the asset
@@ -222,28 +231,24 @@ class _Model:
         cons = [np.asarray(numerator, dtype=float) @ y == 1, cp.sum(y) == k] + self._bounds(y, k) + self._groups(y, k)
         status = self.solve(cp.Problem(cp.Minimize(cp.sum_squares(self.F.T @ y)), cons), what)
         if status == "infeasible":
-            return None, "infeasible"
+            return None, INFEASIBLE
         if status != "optimal":
-            return None, f"{what}: solver status {status}"
+            return None, _status(what, status)
         kv = float(k.value)
         if kv <= 1e-9:
-            return None, "unattained"
+            return None, UNATTAINED
         return np.asarray(y.value, dtype=float) / kv, ""
 
     def tangency(self, rf: float) -> tuple[np.ndarray | None, str]:
-        w, note = self.max_ratio(self.inputs.mu - rf, "tangency portfolio")
+        w, note = self.max_ratio(self.inputs.mu - rf, msg("tangency portfolio"))
         if note == "infeasible":
-            return None, "no feasible portfolio has an expected return above the risk-free rate"
+            return None, msg("no feasible portfolio has an expected return above the risk-free rate")
         if note == "unattained":
-            return None, (
-                "the maximum Sharpe ratio is approached but not attained (unbounded positions), "
-                "so no tangency portfolio is reported"
-            )
+            return None, msg("the maximum Sharpe ratio is approached but not attained (unbounded positions), so no "
+                             "tangency portfolio is reported")
         if w is not None and is_riskless(w, self.inputs):
-            return None, (
-                "a mix of these assets has (almost) no risk yet earns more than the risk-free rate, so the "
-                "Sharpe ratio has no maximum and no tangency portfolio is reported"
-            )
+            return None, msg("a mix of these assets has (almost) no risk yet earns more than the risk-free rate, so "
+                             "the Sharpe ratio has no maximum and no tangency portfolio is reported")
         return w, note
 
     def at_volatility(self, vol: float) -> np.ndarray:
@@ -251,11 +256,12 @@ class _Model:
         cp = self.cp
         F_raw = sqrt_factor(self.inputs.cov)
         problem = cp.Problem(cp.Maximize(self.ret), self.base + [cp.norm(F_raw.T @ self.w) <= float(vol)])
-        status = self.solve(problem, f"portfolio at volatility {vol:.4g}")
+        status = self.solve(problem, what := msg("portfolio at volatility {value}", value=number(vol, ".4g")))
         if status == "infeasible":
-            raise InfeasibleError(f"no portfolio has a volatility as low as {vol:.2%} under these constraints")
+            raise InfeasibleError(msg("no portfolio has a volatility as low as {vol} under these constraints",
+                                      vol=number(vol, ".2%")))
         if status != "optimal":
-            raise OptimisationError(f"portfolio at volatility {vol:.4g}: solver status {status}")
+            raise OptimisationError(_status(what, status))
         return np.asarray(self.w.value, dtype=float)
 
     def max_utility(self, risk_aversion: float) -> np.ndarray:
@@ -263,9 +269,9 @@ class _Model:
         cp = self.cp
         F_raw = sqrt_factor(self.inputs.cov)
         objective = cp.Maximize(self.ret - 0.5 * float(risk_aversion) * cp.sum_squares(F_raw.T @ self.w))
-        status = self.solve(cp.Problem(objective, self.base), "mean-variance utility portfolio")
+        status = self.solve(cp.Problem(objective, self.base), what := msg("mean-variance utility portfolio"))
         if status != "optimal":
-            raise OptimisationError(f"mean-variance utility portfolio: solver status {status}")
+            raise OptimisationError(_status(what, status))
         return np.asarray(self.w.value, dtype=float)
 
 
@@ -280,9 +286,9 @@ def qp_frontier(
 ) -> FrontierResult:
     """Minimum-variance set under linear constraints (long-only, bounds, group limits)."""
     if n_points < 2:
-        raise InputError("n_points must be at least 2")
+        raise InputError(msg("n_points must be at least 2"))
     if tuple(constraints.assets) != tuple(inputs.assets):
-        raise InputError("constraints and inputs must list the same assets in the same order")
+        raise InputError(msg("constraints and inputs must list the same assets in the same order"))
     rf = risk_free_rate
     model = _Model(inputs, constraints, solver)
     warnings: list[str] = []
@@ -295,14 +301,15 @@ def qp_frontier(
     r_max = model.extreme_return(maximise=True)
     max_ret: Portfolio | None = None
     if r_max is None:
-        warnings.append("the feasible set is unbounded upwards; the frontier is traced up to a volatility cap")
+        warnings.append(msg("the feasible set is unbounded upwards; the frontier is traced up to a volatility cap"))
         r_top = model.return_for_volatility(r_gmv, gmv.volatility, cap, upward=True)
     else:
         r_top = r_max
     span = r_top - r_gmv
     tiny = 1e-10 * (1.0 + abs(r_gmv))
     if span <= tiny:
-        warnings.append("the GMV portfolio already has the highest feasible return; the frontier is a single point")
+        warnings.append(msg("the GMV portfolio already has the highest feasible return; the frontier is a single "
+                            "point"))
         efficient = [gmv]
         if r_max is not None:
             max_ret = Portfolio.from_weights(gmv.weights, inputs, rf, "Max return")
@@ -343,12 +350,13 @@ def qp_frontier(
             best_grid = max((p.sharpe for p in efficient if p.sharpe is not None), default=None)
             if best_grid is not None and tangency.sharpe is not None and tangency.sharpe < best_grid - 1e-6:
                 warnings.append(
-                    f"tangency solve is less accurate than the frontier grid (Sharpe {tangency.sharpe:.6f} "
-                    f"vs {best_grid:.6f})"
+                    msg("tangency solve is less accurate than the frontier grid (Sharpe {sharpe} vs {grid})",
+                        sharpe=number(tangency.sharpe, ".6f"), grid=number(best_grid, ".6f"))
                 )
 
     if model.stats["inaccurate"]:
-        warnings.append(f"{model.stats['inaccurate']} solves finished with reduced accuracy (optimal_inaccurate)")
+        warnings.append(msg("{n} solves finished with reduced accuracy (optimal_inaccurate)",
+                            n=model.stats["inaccurate"]))
     all_points: Sequence[Portfolio] = [*efficient, *inefficient, *([tangency] if tangency else [])]
     violation = max((constraints.max_violation(p.weights) for p in all_points), default=0.0)
     info = {

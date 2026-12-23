@@ -24,12 +24,14 @@ import pandas as pd
 from scipy.cluster.hierarchy import leaves_list, linkage
 from scipy.spatial.distance import squareform
 
+from ..i18n import N_, form, msg, number
 from .common import (
     MarketData, MethodResult, clip_to_bounds, decision_dates, policy_result, shrunk_covariance, weights_table)
 from .solver import MeanVariance
 
 KEY = "hrp"
-TITLE = "Hierarchical risk parity and Schur"
+TITLE = N_("Hierarchical risk parity and Schur")
+SCHUR = form("Schur (dial {dial})")
 
 
 @dataclass
@@ -104,9 +106,9 @@ def run(market: MarketData, settings: HRPSettings | None = None, weights: dict |
     dials = sorted(set(s.dials) | {s.dial})
 
     def name(g: float) -> str:
-        return "Hierarchical risk parity (dial 0)" if g == 0 else f"Schur (dial {g:g})"
+        return N_("Hierarchical risk parity (dial 0)") if g == 0 else SCHUR(dial=number(g, "g"))
 
-    bench = "Minimum variance"
+    bench = N_("Minimum variance")
     decisions: dict[str, dict] = {name(s.dial): {}, bench: {}, **{name(g): {} for g in dials if g != s.dial}}
     last = {k: np.full(n, 1.0 / n) for k in decisions}
     for d in dates:
@@ -120,11 +122,14 @@ def run(market: MarketData, settings: HRPSettings | None = None, weights: dict |
 
     def detail(m: dict) -> str:
         a, b = m[name(s.dial)], m[bench]
-        return (f"volatility {a.get('volatility') or 0:.2%} against {b.get('volatility') or 0:.2%}; turnover "
-                f"{a.get('turnover_per_year') or 0:.0%} against {b.get('turnover_per_year') or 0:.0%} a year")
+        return msg("volatility {volatility} against {volatility_base}; turnover {turnover} against {turnover_base} a "
+                   "year", volatility=number(a.get("volatility") or 0, ".2%"),
+                   volatility_base=number(b.get("volatility") or 0, ".2%"),
+                   turnover=number(a.get("turnover_per_year") or 0, ".0%"),
+                   turnover_base=number(b.get("turnover_per_year") or 0, ".0%"))
 
     out = policy_result(KEY, TITLE, market, asdict(s), decisions, name(s.dial), bench, s.trials,
-                        "Growth over minimum variance", detail, s.cost_bp,
+                        msg("Growth over minimum variance"), detail, s.cost_bp,
                         extras={"order": [assets[i] for i in ordering(cov)], "correlation": _corr(cov, assets)})
     out.tables["sweep"] = pd.DataFrame([{"dial": g, **{k: out.strategies[name(g)].get(k) for k in (
         "sharpe", "volatility", "cagr", "turnover_per_year")}} for g in dials])

@@ -39,6 +39,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from ..errors import DataUnavailableError, InputError
+from ..i18n import msg, reason
 from .base import DataSource, PriceSeries, require_data
 from .http import USER_AGENT, HTTPStatusError
 
@@ -62,13 +63,14 @@ def series_url(series_id: str) -> str:
 def parse_csv(text: str, series_id: str) -> pd.Series:
     """Values of a FRED CSV download (``observation_date,<ID>``; empty or ``.`` for a gap)."""
     if text.lstrip().startswith("<"):
-        raise DataUnavailableError(f"fred: '{series_id}' did not return CSV (an error page?)")
+        raise DataUnavailableError(msg("fred: '{symbol}' did not return CSV (an error page?)", symbol=series_id))
     try:
         frame = pd.read_csv(io.StringIO(text), na_values=[".", ""], keep_default_na=True)
     except (ValueError, pd.errors.ParserError) as exc:
-        raise DataUnavailableError(f"fred: the CSV for '{series_id}' cannot be read ({exc})") from exc
+        raise DataUnavailableError(msg("fred: the CSV for '{symbol}' cannot be read ({reason})", symbol=series_id,
+                                       reason=reason(exc))) from exc
     if frame.shape[1] < 2 or frame.empty:
-        raise DataUnavailableError(f"fred returned no values for '{series_id}'")
+        raise DataUnavailableError(msg("fred returned no values for '{symbol}'", symbol=series_id))
     return _values(frame.iloc[:, 0], frame.iloc[:, 1])
 
 
@@ -76,7 +78,7 @@ def parse_observations(rows, series_id: str) -> pd.Series:
     """Values of the FRED API's ``observations`` list (``{"date", "value"}``; ``.`` for a gap)."""
     frame = pd.DataFrame([r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else [])
     if frame.empty or not {"date", "value"} <= set(frame.columns):
-        raise DataUnavailableError(f"fred returned no values for '{series_id}'")
+        raise DataUnavailableError(msg("fred returned no values for '{symbol}'", symbol=series_id))
     return _values(frame["date"], frame["value"])
 
 
@@ -157,14 +159,15 @@ class FredSource(DataSource):
         if not key:
             return None
         if not API_KEY.match(key):
-            raise InputError(f"{API_KEY_ENV} does not look like a FRED API key (32 lowercase letters and digits); "
-                             f"see {KEY_HELP_URL}")
+            raise InputError(msg("{variable} does not look like a FRED API key (32 lowercase letters and digits); "
+                                 "see {link}", variable=API_KEY_ENV, link=KEY_HELP_URL))
         return key
 
     def fetch(self, symbol: str, start: date | None = None, end: date | None = None) -> PriceSeries:
         sid = symbol.strip().upper()
         if not SERIES_ID.match(sid):
-            raise InputError(f"'{symbol}' is not a FRED series id (letters, digits and _, for example DCOILBRENTEU)")
+            raise InputError(msg("'{symbol}' is not a FRED series id (letters, digits and _, for example "
+                                 "DCOILBRENTEU)", symbol=symbol))
         key = self.key()
         values = self._from_api(sid, key, start, end) if key else self._from_csv(sid, start, end)
         series = PriceSeries(values, None, {"provider": "fred", "series_id": sid, "url": series_url(sid)})
@@ -176,20 +179,22 @@ class FredSource(DataSource):
             params["cosd"] = start.isoformat()
         if end is not None:
             params["coed"] = end.isoformat()
-        what = f"fred series '{sid}'"
+        what = msg("fred series '{symbol}'", symbol=sid)
         try:
             resp = self.session.get(self.base_url, params=params, timeout=CSV_TIMEOUT, headers={"Accept": "text/csv"})
         except requests.RequestException as exc:
             if _timed_out(exc):
                 raise DataUnavailableError(
-                    f"{what}: FRED's keyless download did not answer within {CSV_TIMEOUT[1]} seconds. It often "
-                    f"holds requests from cloud servers; with a free FRED API key in {API_KEY_ENV}, efrontier "
-                    f"reads the official FRED API instead (see {KEY_HELP_URL})") from None
-            raise DataUnavailableError(f"{what}: network error ({exc.__class__.__name__}: {exc})") from exc
+                    msg("{what}: FRED's keyless download did not answer within {seconds} seconds. It often holds "
+                        "requests from cloud servers; with a free FRED API key in {variable}, efrontier reads the "
+                        "official FRED API instead (see {link})", what=what, seconds=CSV_TIMEOUT[1],
+                        variable=API_KEY_ENV, link=KEY_HELP_URL)) from None
+            raise DataUnavailableError(msg("{what}: network error ({error}: {reason})", what=what,
+                                           error=exc.__class__.__name__, reason=reason(exc))) from exc
         if resp.status_code == 404:
-            raise DataUnavailableError(f"FRED has no series '{sid}'")
+            raise DataUnavailableError(msg("FRED has no series '{symbol}'", symbol=sid))
         if resp.status_code >= 400:
-            raise HTTPStatusError(f"{what}: HTTP {resp.status_code}", resp.status_code)
+            raise HTTPStatusError(msg("{what}: HTTP {status}", what=what, status=resp.status_code), resp.status_code)
         return parse_csv(resp.text, sid)
 
     def _from_api(self, sid: str, key: str, start: date | None, end: date | None) -> pd.Series:
@@ -199,14 +204,16 @@ class FredSource(DataSource):
             params["observation_start"] = start.isoformat()
         if end is not None:
             params["observation_end"] = end.isoformat()
-        what = f"FRED API, series '{sid}'"
+        what = msg("FRED API, series '{symbol}'", symbol=sid)
         try:
             resp = self.api_session.get(self.api_url, params=params, timeout=API_TIMEOUT,
                                         headers={"Accept": "application/json"})
         except requests.RequestException as exc:
             # The exception's text holds the request address, key included: report its kind only.
-            reason = "no answer in time" if _timed_out(exc) else f"network error ({exc.__class__.__name__})"
-            raise DataUnavailableError(f"{what}: {reason}") from None
+            if _timed_out(exc):
+                raise DataUnavailableError(msg("{what}: no answer in time", what=what)) from None
+            raise DataUnavailableError(msg("{what}: network error ({error})", what=what,
+                                           error=exc.__class__.__name__)) from None
         try:
             body = resp.json()
         except ValueError:
@@ -216,11 +223,15 @@ class FredSource(DataSource):
         if resp.status_code >= 400:
             lowered = message.lower()
             if "does not exist" in lowered:
-                raise DataUnavailableError(f"FRED has no series '{sid}'")
+                raise DataUnavailableError(msg("FRED has no series '{symbol}'", symbol=sid))
             if "api_key" in lowered or resp.status_code in (401, 403):
-                raise DataUnavailableError(f"FRED refused the key in {API_KEY_ENV} ({message or 'no reason given'}); "
-                                           f"see {KEY_HELP_URL}")
-            raise HTTPStatusError(f"{what}: HTTP {resp.status_code} {message}".rstrip(), resp.status_code)
+                raise DataUnavailableError(msg("FRED refused the key in {variable} ({why}); see {link}",
+                                               variable=API_KEY_ENV, why=message or msg("no reason given"),
+                                               link=KEY_HELP_URL))
+            raise HTTPStatusError(msg("{what}: HTTP {status} {detail}", what=what, status=resp.status_code,
+                                      detail=message)
+                                  if message else msg("{what}: HTTP {status}", what=what, status=resp.status_code),
+                                  resp.status_code)
         if not isinstance(body, dict):
-            raise DataUnavailableError(f"{what}: the answer is not JSON")
+            raise DataUnavailableError(msg("{what}: the answer is not JSON", what=what))
         return parse_observations(body.get("observations"), sid)

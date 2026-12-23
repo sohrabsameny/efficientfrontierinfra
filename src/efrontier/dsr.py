@@ -68,22 +68,23 @@ import numpy as np
 import pandas as pd
 
 from .errors import EfrontierError, InputError
+from .i18n import N_, Listing, Number, Text, listing, msg, number
 from .model import Constraints, FrontierResult, MarketInputs, Portfolio
 
 EULER_GAMMA = 0.5772156649015329
 MIN_OBSERVATIONS = 10
 SEARCHES = ("all", "frontier")
 SR0_SOURCES = ("simulated", "assets", "effective_assets")
-LABEL = "Max DSR"
+LABEL = N_("Max DSR")
 RANDOM_STARTS = 3
 
 
-def probability(p: float | None) -> str:
+def probability(p: float | None) -> Text | Number:
     """A probability as a percentage with one decimal, rounded down, so that a value just below the
     confidence level never reads as reaching it (0.9496 shows as 94.9%, not 95.0%)."""
     if p is None or not np.isfinite(p):
-        return "n/a"
-    return f"{math.floor(float(p) * 1000.0 + 1e-9) / 10.0:.1f}%"
+        return msg("n/a")
+    return Number(f"{math.floor(float(p) * 1000.0 + 1e-9) / 10.0:.1f}%")
 
 
 def _ndtr(z):
@@ -113,7 +114,7 @@ def expected_max(n: float) -> float:
 
     n = float(n)
     if not math.isfinite(n) or n < 1:
-        raise InputError(f"the number of trials must be a finite number of at least 1, got {n}")
+        raise InputError(msg("the number of trials must be a finite number of at least 1, got {n}", n=n))
     if n == 1.0:
         return 0.0
     mode = float(_ndtri(1.0 - 1.0 / n)) if n > 1 else 0.0
@@ -135,7 +136,7 @@ def expected_max_closed_form(n: float) -> float:
     """The paper's large-``n`` approximation of ``expected_max`` (Bailey and López de Prado, 2014)."""
     n = float(n)
     if n <= 1:
-        raise InputError("the closed form needs more than one trial")
+        raise InputError(msg("the closed form needs more than one trial"))
     return float((1 - EULER_GAMMA) * _ndtri(1 - 1 / n) + EULER_GAMMA * _ndtri(1 - 1 / (n * math.e)))
 
 
@@ -221,17 +222,17 @@ class DSRSettings:
 
     def __post_init__(self) -> None:
         if self.sr0_from not in SR0_SOURCES:
-            raise InputError(f"sr0_from must be one of {', '.join(SR0_SOURCES)}")
+            raise InputError(msg("{name} must be one of {choices}", name="sr0_from", choices=listing(SR0_SOURCES)))
         if self.trials is not None and not (math.isfinite(self.trials) and self.trials >= 1):
-            raise InputError("the number of trials must be at least 1")
+            raise InputError(msg("the number of trials must be at least 1"))
         if self.trials_variance is not None and not (math.isfinite(self.trials_variance) and self.trials_variance > 0):
-            raise InputError("the variance of the trials' Sharpe ratios must be a positive number")
+            raise InputError(msg("the variance of the trials' Sharpe ratios must be a positive number"))
         if not 0.5 < self.confidence < 1:
-            raise InputError("the confidence level must lie strictly between 0.5 and 1")
+            raise InputError(msg("the confidence level must lie strictly between 0.5 and 1"))
         if self.search not in SEARCHES:
-            raise InputError(f"search must be one of {', '.join(SEARCHES)}")
+            raise InputError(msg("{name} must be one of {choices}", name="search", choices=listing(SEARCHES)))
         if not 20 <= int(self.simulations) <= 5000:
-            raise InputError("the number of simulations must lie between 20 and 5000")
+            raise InputError(msg("the number of simulations must lie between 20 and 5000"))
 
     @property
     def simulated(self) -> bool:
@@ -269,22 +270,26 @@ class Benchmark:
     def sr0_se_annual(self) -> float | None:
         return None if self.sr0_se is None else self.sr0_se * math.sqrt(self.periods_per_year)
 
-    def trials_text(self) -> str:
-        n = f"{self.trials:.1f}".rstrip("0").rstrip(".")
+    def trials_text(self) -> Text:
+        n = Number(f"{self.trials:.1f}".rstrip("0").rstrip("."))
         if self.trials_from == "simulated":
-            return f"SR0 from {self.simulations} no-skill resamples of your search (implied N = {n})"
+            return msg("SR0 from {simulations} no-skill resamples of your search (implied N = {n})",
+                       simulations=self.simulations, n=n)
         if self.trials_from == "assets":
-            return f"N = {n} assets"
+            return msg("N = {n} assets", n=n)
         if self.trials_from == "effective assets":
-            return f"N = {n} effective assets"
-        return f"N = {n} (your setting)"
+            return msg("N = {n} effective assets", n=n)
+        return msg("N = {n} (your setting)", n=n)
 
-    def sr0_text(self) -> str:
-        se = f" ± {self.sr0_se_annual:.2f}" if self.sr0_se_annual is not None else ""
-        return f"SR0 {self.sr0_annual:.2f}{se} a year"
+    def sr0_text(self) -> Text:
+        sr0 = number(self.sr0_annual, ".2f")
+        if self.sr0_se_annual is None:
+            return msg("SR0 {sr0} a year", sr0=sr0)
+        return msg("SR0 {sr0} ± {error} a year", sr0=sr0, error=number(self.sr0_se_annual, ".2f"))
 
-    def describe(self) -> str:
-        return f"{self.trials_text()}, {self.sr0_text()}, {self.observations:,} returns, {self.confidence:.0%} confidence"
+    def describe(self) -> Listing:
+        return listing([self.trials_text(), self.sr0_text(), msg("{n} returns", n=number(self.observations, ",")),
+                        msg("{confidence} confidence", confidence=number(self.confidence, ".0%"))])
 
     def to_dict(self) -> dict:
         return {
@@ -435,16 +440,17 @@ def make_benchmark(returns: np.ndarray, periods_per_year: float, rf_annual: floa
     r = np.asarray(returns, dtype=float)
     t, n_assets = int(r.shape[0]), int(r.shape[1])
     if t < MIN_OBSERVATIONS:
-        raise InputError(f"the deflated Sharpe ratio needs at least {MIN_OBSERVATIONS} returns; this run has {t}")
+        raise InputError(msg("the deflated Sharpe ratio needs at least {least} returns; this run has {n}",
+                             least=MIN_OBSERVATIONS, n=t))
     if not periods_per_year or periods_per_year <= 0:
-        raise InputError("the deflated Sharpe ratio needs the number of return periods per year")
+        raise InputError(msg("the deflated Sharpe ratio needs the number of return periods per year"))
     rf_period = (rf_annual or 0.0) / periods_per_year
     eff = effective_trials(r)
     common = {"observations": t, "periods_per_year": float(periods_per_year), "rf_period": rf_period,
               "number_of_assets": n_assets, "effective_assets": eff, "confidence": float(settings.confidence)}
     if settings.simulated:
         if constraints is None:
-            raise InputError("a simulated SR0 needs the constraints of the search")
+            raise InputError(msg("a simulated SR0 needs the constraints of the search"))
         sr0, se = simulate_sr0(r - rf_period, constraints, int(settings.simulations), settings.seed)
         em = sr0 * math.sqrt(t - 1.0)
         return Benchmark(trials=implied_trials(em), trials_from="simulated", variance=1.0 / (t - 1.0),
@@ -634,7 +640,7 @@ def search(returns: np.ndarray, constraints: Constraints, bench: Benchmark,
         if np.isfinite(z) and z > best_z + 1e-12:
             best_w, best_z = w, z
     if best_w is None:
-        raise EfrontierError("no starting portfolio for the deflated Sharpe ratio search")
+        raise EfrontierError(msg("no starting portfolio for the deflated Sharpe ratio search"))
     return best_w, float(best_z)
 
 
@@ -703,17 +709,17 @@ class DSRResult:
     def passes(self) -> bool:
         return self.stats.passes(self.benchmark.confidence)
 
-    def verdict(self) -> str:
+    def verdict(self) -> Text:
         """One sentence on the best portfolio, for summaries (the benchmark is described separately)."""
-        b, s = self.benchmark, self.stats
-        head = f"Max DSR {probability(s.dsr)}"
+        dsr, confidence = probability(self.stats.dsr), number(self.benchmark.confidence, ".0%")
         if self.passes:
-            return f"{head}: passes at {b.confidence:.0%} confidence"
-        years = s.needed_years
+            return msg("Max DSR {dsr}: passes at {confidence} confidence", dsr=dsr, confidence=confidence)
+        years = self.stats.needed_years
         if years is None:
-            return f"{head}: below {b.confidence:.0%} confidence, and more data would not lift it at this Sharpe ratio"
-        return (f"{head}: below {b.confidence:.0%} confidence; at this Sharpe ratio it would take about {years:.1f} "
-                "years of data")
+            return msg("Max DSR {dsr}: below {confidence} confidence, and more data would not lift it at this Sharpe "
+                       "ratio", dsr=dsr, confidence=confidence)
+        return msg("Max DSR {dsr}: below {confidence} confidence; at this Sharpe ratio it would take about {years} "
+                   "years of data", dsr=dsr, confidence=confidence, years=number(years, ".1f"))
 
     def to_dict(self, assets: Sequence[str]) -> dict:
         return {
@@ -744,7 +750,7 @@ def compute(
     if isinstance(returns, pd.DataFrame):
         missing = [a for a in inputs.assets if a not in returns.columns]
         if missing:
-            raise InputError(f"no returns for {', '.join(missing)}")
+            raise InputError(msg("no returns for {missing}", missing=listing(missing)))
         returns = returns[list(inputs.assets)].to_numpy(dtype=float)
     r = np.asarray(returns, dtype=float)
     r = r[np.isfinite(r).all(axis=1)]
@@ -757,12 +763,12 @@ def compute(
     front = score(w_front, r, bench)
     zs = np.array([s.z for s in front])
     if not np.isfinite(zs).any():
-        raise EfrontierError("no frontier portfolio has a measurable Sharpe ratio over the estimation window")
+        raise EfrontierError(msg("no frontier portfolio has a measurable Sharpe ratio over the estimation window"))
     k = int(np.nanargmax(zs))
     notes: list[str] = []
     if settings.trials_variance is not None and bench.trials_from == "simulated":
-        notes.append("The variance of trial Sharpe ratios you set is used only when SR0 comes from a number of trials; "
-                     "the simulated SR0 does not need it.")
+        notes.append(msg("The variance of trial Sharpe ratios you set is used only when SR0 comes from a number of "
+                         "trials; the simulated SR0 does not need it."))
     if settings.search == "frontier":
         w_best, found = w_front[k], "frontier"
     else:
@@ -783,16 +789,17 @@ def compute(
         if cap and _on_cap(w_best, constraints, cap):
             # Unlimited positions: the search ran towards ever more leverage, so no best mix was found.
             w_best, z_best = w_front[k], zs[k]
-            notes.append("With short selling and no position limits, the search for the best mix kept moving to larger "
-                         f"positions (up to the search cap of {cap:.1f} times capital per asset), so the best frontier "
-                         "point is shown instead. Set weight limits to search every mix.")
+            notes.append(msg("With short selling and no position limits, the search for the best mix kept moving to "
+                             "larger positions (up to the search cap of {cap} times capital per asset), so the best "
+                             "frontier point is shown instead. Set weight limits to search every mix.",
+                             cap=number(cap, ".1f")))
         if z_best <= zs[k] + 1e-9:
             w_best, found = w_front[k], "frontier"
     best = Portfolio.from_weights(w_best, inputs, risk_free_rate, LABEL)
     stats = score(w_best, r, bench)[0]
     if found == "search" and stats.dsr - front[k].dsr > 0.005:
         notes.append(
-            f"The best mix lies off the frontier: DSR {probability(stats.dsr)} against {probability(front[k].dsr)} for "
-            "the best frontier point. The frontier is built from your expected returns, while the DSR scores the "
-            "realised returns.")
+            msg("The best mix lies off the frontier: DSR {dsr} against {dsr2} for the best frontier point. The "
+                "frontier is built from your expected returns, while the DSR scores the realised returns.",
+                dsr=probability(stats.dsr), dsr2=probability(front[k].dsr)))
     return DSRResult(bench, best, stats, found, front, k, settings, notes, r)

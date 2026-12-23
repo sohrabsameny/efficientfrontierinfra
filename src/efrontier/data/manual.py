@@ -26,15 +26,24 @@ import numpy as np
 import pandas as pd
 
 from ..errors import DataUnavailableError, InputError
-from ..frequency import PERIODS_PER_YEAR, detect_frequency, resample_rule
+from ..frequency import PERIODS_PER_YEAR, WORDS, detect_frequency, resample_rule
+from ..i18n import Text, day, language, listing, msg, number, reason, tr
 from .base import DataSource, PriceSeries, normalise_prices
 from .cache import _atomic_write
 
 VALUE_KINDS = ("prices", "returns_pct", "returns")
-KIND_LABELS = {"prices": "prices or index levels", "returns_pct": "returns in percent", "returns": "returns as decimals"}
-DATE_NAMES = ("date", "datetime", "time", "timestamp", "period", "month", "day", "as_of", "asof")
-PRICE_NAMES = ("adj close", "adj_close", "adjclose", "close", "price", "nav", "value", "level", "index")
-RETURN_NAMES = ("return", "returns", "return_pct", "ret", "r", "performance", "perf", "value")
+KIND_LABELS = {"prices": msg("prices or index levels"), "returns_pct": msg("returns in percent"),
+               "returns": msg("returns as decimals")}
+#: Column names that say what a column holds, in the languages of the web app, best first.
+DATE_NAMES = ("date", "datetime", "time", "timestamp", "period", "month", "day", "as_of", "asof",
+              "التاريخ", "تاريخ", "تاریخ", "日期", "时间", "交易日期")
+PRICE_NAMES = ("adj close", "adj_close", "adjclose", "close", "price", "nav", "value", "level", "index",
+               "سعر الإغلاق", "الإغلاق", "إغلاق", "السعر", "سعر", "القيمة", "قيمة", "المستوى",
+               "قیمت پایانی", "بسته شدن", "پایانی", "قیمت", "ارزش", "خالص ارزش دارایی", "سطح", "شاخص",
+               "复权收盘价", "收盘价", "收盘", "价格", "单位净值", "净值", "数值", "点位")
+RETURN_NAMES = ("return", "returns", "return_pct", "ret", "r", "performance", "perf", "value",
+                "العائد", "عائد", "العوائد", "الأداء", "القيمة", "بازده", "بازدهی", "عملکرد", "ارزش",
+                "收益率", "回报率", "收益", "涨跌幅", "数值")
 MAX_ROWS = 200_000
 MIN_ROWS = 3
 
@@ -71,17 +80,24 @@ class ParsedSeries:
             "total_return": float(s.iloc[-1] / s.iloc[0] - 1.0),
         }
 
-    def summary_text(self) -> str:
-        """The summary in a few readable lines (for the command line and the web app)."""
+    def summary_lines(self) -> list[Text]:
+        """The summary in a few readable lines."""
         s = self.summary()
         lines = [
-            f"{s['observations']} {s['frequency']} values, {s['first_date']} to {s['last_date']}",
-            f"read as {s['input']} (date column '{s['date_column']}', value column '{s['value_column']}')",
-            f"total return {s['total_return']:.2%}",
+            msg("{n} {frequency} values, {start} to {end}", n=s["observations"], frequency=WORDS[s["frequency"]],
+                start=day(s["first_date"]), end=day(s["last_date"])),
+            msg("read as {kind} (date column '{dates}', value column '{values}')", kind=s["input"],
+                dates=s["date_column"], values=s["value_column"]),
+            msg("total return {value}", value=number(s["total_return"], ".2%")),
         ]
         if s["annualised_return"] is not None and s["annualised_volatility"] is not None:
-            lines.append(f"annualised mean return {s['annualised_return']:.2%}, volatility {s['annualised_volatility']:.2%}")
-        return "\n".join("  " + line for line in lines)
+            lines.append(msg("annualised mean return {mu}, volatility {vol}", mu=number(s["annualised_return"], ".2%"),
+                             vol=number(s["annualised_volatility"], ".2%")))
+        return lines
+
+    def summary_text(self) -> str:
+        """The summary in English, for the command line."""
+        return "\n".join(f"  {line}" for line in self.summary_lines())
 
 
 # --------------------------------------------------------------------------- reading
@@ -100,7 +116,7 @@ def _sniff_separator(sample: str) -> str | None:
 def _read_text(text: str) -> pd.DataFrame:
     lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
     if not lines:
-        raise InputError("no data rows found (lines starting with # are treated as comments)")
+        raise InputError(msg("no data rows found (lines starting with # are treated as comments)"))
     body = "\n".join(lines)
     sep = _sniff_separator("\n".join(lines[:50]))
     kwargs = {"sep": sep, "engine": "python", "skipinitialspace": True} if sep else {"sep": r"\s+", "engine": "python"}
@@ -136,7 +152,7 @@ def read_table(data, filename: str | None = None, sheet: str | int | None = None
     raw: bytes | str
     if isinstance(data, Path):
         if not data.exists():
-            raise InputError(f"file not found: {data}")
+            raise InputError(msg("file not found: {path}", path=data))
         name, raw = data.name.lower(), data.read_bytes()
     else:
         raw = data
@@ -145,9 +161,9 @@ def read_table(data, filename: str | None = None, sheet: str | int | None = None
             payload = raw if isinstance(raw, bytes) else raw.encode()
             return pd.read_excel(io.BytesIO(payload), sheet_name=sheet if sheet is not None else 0)
         except ImportError as exc:
-            raise InputError("reading Excel files needs openpyxl: pip install openpyxl") from exc
+            raise InputError(msg("reading Excel files needs openpyxl: pip install openpyxl")) from exc
         except ValueError as exc:
-            raise InputError(f"cannot read the Excel file: {exc}") from exc
+            raise InputError(msg("cannot read the Excel file: {reason}", reason=reason(exc))) from exc
     text = raw.decode("utf-8-sig", errors="replace") if isinstance(raw, bytes) else str(raw)
     return _read_text(text)
 
@@ -155,11 +171,25 @@ def read_table(data, filename: str | None = None, sheet: str | int | None = None
 # --------------------------------------------------------------------------- parsing
 
 
+#: Digits and signs of other scripts, and invisible marks, for ``str.translate``.
+_WESTERN = {
+    **{ord(c): str(i) for digits in ("۰۱۲۳۴۵۶۷۸۹", "٠١٢٣٤٥٦٧٨٩", "０１２３４５６７８９") for i, c in enumerate(digits)},
+    **str.maketrans("٫٪％．，－＋／（）", ".%%.,-+/()"), 0x066C: None,  # the last one is the Arabic thousands separator
+    **{i: None for i in (0x200C, 0x200E, 0x200F, 0x061C, 0x202A, 0x202B, 0x202C, *range(0x2066, 0x206A))},
+}
+
+
+def _western(values: pd.Series) -> pd.Series:
+    """Text with the digits 0 to 9, whatever script it was typed in."""
+    return values.astype(str).str.translate(_WESTERN).str.strip()
+
+
 def parse_numbers(values: pd.Series) -> pd.Series:
-    """Numbers from text: decimal points or commas, thousands separators, %, currency signs, (1.5)."""
+    """Numbers from text: decimal points or commas, thousands separators, %, currency signs, (1.5), and the digits of
+    Persian and Arabic."""
     if pd.api.types.is_numeric_dtype(values):
         return pd.to_numeric(values, errors="coerce").astype(float)
-    s = values.astype(str).str.strip()
+    s = _western(values)
     s = s.str.replace(r"\s+", "", regex=True).str.replace(chr(0x2212), "-", regex=False)  # spaces, typographic minus
     s = s.str.replace(r"[%$€£¥₹]|AED|USD|EUR|GBP", "", regex=True)
     neg = s.str.match(r"^\(.*\)$")
@@ -197,7 +227,9 @@ def parse_dates(values: pd.Series, dayfirst: bool | None = None) -> tuple[pd.Ser
     if pd.api.types.is_datetime64_any_dtype(values):
         out = pd.to_datetime(values)
         return (out.dt.tz_localize(None) if out.dt.tz is not None else out), None
-    s = values.astype(str).str.strip()
+    s = _western(values)
+    s = s.str.replace(r"^(\d{4})年(\d{1,2})月(\d{1,2})日$", r"\1-\2-\3", regex=True)
+    s = s.str.replace(r"^(\d{4})-(\d)-", r"\1-0\2-", regex=True).str.replace(r"^(\d{4}-\d\d)-(\d)$", r"\1-0\2", regex=True)
     if s.str.fullmatch(r"(19|20)\d{6}").mean() > 0.9:
         return pd.to_datetime(s, format="%Y%m%d", errors="coerce"), None
     iso = pd.to_datetime(s, format="ISO8601", errors="coerce")
@@ -214,25 +246,26 @@ def parse_dates(values: pd.Series, dayfirst: bool | None = None) -> tuple[pd.Ser
     # both orders parse: keep the one whose dates come out in sequence, then the more regular one
     score_a, score_b = _order_score(a), _order_score(b)
     if score_b > score_a:
-        return b, "dates read as day/month/year (that order puts the rows in sequence)"
+        return b, msg("dates read as day/month/year (that order puts the rows in sequence)")
     if score_a > score_b:
-        return a, "dates read as month/day/year (that order puts the rows in sequence)"
-    return a, "dates are ambiguous and were read as month/day/year; choose day first if that is wrong"
+        return a, msg("dates read as month/day/year (that order puts the rows in sequence)")
+    return a, msg("dates are ambiguous and were read as month/day/year; choose day first if that is wrong")
 
 
 def _norm(name: str) -> str:
-    return re.sub(r"\s+", " ", str(name).strip().lower())
+    plain = str(name).replace("\u200c", " ").translate({0x064A: "ی", 0x0643: "ک"})  # one form of Arabic yeh and kaf
+    return re.sub(r"\s+", " ", plain.strip().lower())
 
 
 def _pick_date_column(frame: pd.DataFrame) -> str:
     for col in frame.columns:
-        if _norm(col) in DATE_NAMES:
+        if _norm(col) in map(_norm, DATE_NAMES):
             return col
     for col in frame.columns:
         parsed, _ = parse_dates(frame[col].head(200))
         if parsed.notna().mean() >= 0.9 and not pd.api.types.is_float_dtype(frame[col]):
             return col
-    raise InputError("no date column found; name it 'date' or choose it explicitly")
+    raise InputError(msg("no date column found; name it 'date' or choose it explicitly"))
 
 
 def _pick_value_column(frame: pd.DataFrame, date_col: str, kind: str) -> str:
@@ -240,15 +273,15 @@ def _pick_value_column(frame: pd.DataFrame, date_col: str, kind: str) -> str:
     others = [c for c in frame.columns if c != date_col]
     for wanted in names:
         for col in others:
-            if _norm(col) == wanted:
+            if _norm(col) == _norm(wanted):
                 return col
     numeric = [c for c in others if parse_numbers(frame[c]).notna().mean() >= 0.9]
     if len(numeric) == 1:
         return numeric[0]
     if not numeric:
-        raise InputError("no numeric value column found next to the dates")
+        raise InputError(msg("no numeric value column found next to the dates"))
     raise InputError(
-        "several numeric columns found (" + ", ".join(map(str, numeric)) + "); choose the value column explicitly"
+        msg("several numeric columns found ({columns}); choose the value column explicitly", columns=listing(numeric))
     )
 
 
@@ -268,53 +301,58 @@ def parse_series(
     return, so no return is lost.
     """
     if kind not in VALUE_KINDS:
-        raise InputError(f"values must be one of {', '.join(VALUE_KINDS)}")
+        raise InputError(msg("{name} must be one of {choices}", name="values", choices=listing(VALUE_KINDS)))
     frame = table.copy()
     frame.columns = [str(c).strip() for c in frame.columns]
     if len(frame) > MAX_ROWS:
-        raise InputError(f"{len(frame)} rows is more than the {MAX_ROWS} supported")
+        raise InputError(msg("{n} rows is more than the {most} supported", n=len(frame), most=MAX_ROWS))
     if frame.shape[1] < 2:
-        raise InputError("the table needs a date column and a value column")
+        raise InputError(msg("the table needs a date column and a value column"))
     dcol = date_column or _pick_date_column(frame)
     vcol = value_column or _pick_value_column(frame, dcol, kind)
     for col in (dcol, vcol):
         if col not in frame.columns:
-            raise InputError(f"no column named '{col}'; columns are: {', '.join(frame.columns)}")
+            raise InputError(msg("no column named '{column}'; columns are: {names}", column=col,
+                                 names=listing(frame.columns)))
     if dcol == vcol:
-        raise InputError("the date column and the value column must differ")
+        raise InputError(msg("the date column and the value column must differ"))
     dates, note = parse_dates(frame[dcol], dayfirst)
     values = parse_numbers(frame[vcol])
     ok = dates.notna() & values.notna()
     warnings = [note] if note else []
     bad = int((~ok).sum())
     if ok.sum() < MIN_ROWS:
-        raise InputError(f"only {int(ok.sum())} rows have a readable date and value; at least {MIN_ROWS} are needed")
+        raise InputError(msg("only {n} rows have a readable date and value; at least {least} are needed",
+                             n=int(ok.sum()), least=MIN_ROWS))
     if bad > 0.2 * len(frame):
         raise InputError(
-            f"{bad} of {len(frame)} rows have an unreadable date or value; check the column choice and the date format"
+            msg("{bad} of {n} rows have an unreadable date or value; check the column choice and the date format",
+                bad=bad, n=len(frame))
         )
     if bad:
-        warnings.append(f"{bad} rows with an unreadable date or value were skipped")
+        warnings.append(msg("{bad} rows with an unreadable date or value were skipped", bad=bad))
     series = pd.Series(values[ok].to_numpy(dtype=float), index=pd.DatetimeIndex(dates[ok]).normalize()).sort_index()
     dupes = series.index.duplicated(keep="last")
     if dupes.any():
-        warnings.append(f"{int(dupes.sum())} duplicate dates found; the last value of each date was kept")
+        warnings.append(msg("{n} duplicate dates found; the last value of each date was kept", n=int(dupes.sum())))
         series = series[~dupes]
     if kind == "prices":
         nonpos = series[series <= 0]
         if len(nonpos):
             raise InputError(
-                f"prices must be positive; the first problem is {nonpos.iloc[0]} on {nonpos.index[0].date()}. "
-                "If these are returns, choose returns in percent or as decimals"
+                msg("prices must be positive; the first problem is {value} on {date}. If these are returns, choose "
+                    "returns in percent or as decimals", value=nonpos.iloc[0], date=day(nonpos.index[0]))
             )
         prices = series
     else:
         r = series / 100.0 if kind == "returns_pct" else series
         if kind == "returns" and float(r.abs().median()) > 0.2:
-            warnings.append("typical returns are above 20% per period; if the numbers are percentages choose returns in percent")
+            warnings.append(msg("typical returns are above 20% per period; if the numbers are percentages choose "
+                                "returns in percent"))
         if (r <= -1).any():
             first = r[r <= -1]
-            raise InputError(f"a return of -100% or worse on {first.index[0].date()} would wipe the asset out")
+            raise InputError(msg("a return of -100% or worse on {date} would wipe the asset out",
+                                 date=day(first.index[0])))
         gaps = np.diff(series.index.values).astype("timedelta64[D]").astype(float)
         step = pd.Timedelta(float(np.median(gaps)) if len(gaps) else 1.0, unit="D")
         base_date = series.index[0] - step
@@ -347,7 +385,7 @@ class ManualStore:
     def load(self, key: str) -> pd.Series:
         p = self.path(key)
         if not p.exists():
-            raise DataUnavailableError(f"no stored data for your asset '{key}' (expected {p})")
+            raise DataUnavailableError(msg("no stored data for your asset '{key}' (expected {path})", key=key, path=p))
         frame = pd.read_csv(p, parse_dates=["date"])
         return frame.set_index("date")["close"]
 
@@ -373,7 +411,7 @@ class MemoryManualStore:
 
     def load(self, key: str) -> pd.Series:
         if key not in self._data:
-            raise DataUnavailableError(f"no stored data for your asset '{key}' in this session")
+            raise DataUnavailableError(msg("no stored data for your asset '{key}' in this session", key=key))
         return self._data[key].copy()
 
     def delete(self, key: str) -> bool:
@@ -402,24 +440,29 @@ _TEMPLATE_DATES = pd.date_range("2024-01-31", periods=12, freq=resample_rule("mo
 
 
 def template_csv(kind: str = "prices") -> str:
-    """A small, clearly illustrative CSV to fill in (comment lines start with #)."""
+    """A small, clearly illustrative CSV to fill in. Comment lines start with # and are in the language in use."""
     if kind not in VALUE_KINDS:
-        raise InputError(f"values must be one of {', '.join(VALUE_KINDS)}")
+        raise InputError(msg("{name} must be one of {choices}", name="values", choices=listing(VALUE_KINDS)))
     head = [
-        "# efrontier template. Replace the example rows with your own data.",
-        "# One row per date (ISO dates such as 2024-01-31 are safest), oldest or newest first.",
+        "" if language().code == "en" else "\ufeff",  # tells Excel that the file is UTF-8
+        "# " + tr("efrontier template. Replace the example rows with your own data."),
+        "# " + tr("One row per date (ISO dates such as 2024-01-31 are safest), oldest or newest first."),
     ]
+    head[:2] = [head[0] + head[1]]
     rng = np.random.default_rng(7)
     rets = rng.normal(0.006, 0.03, len(_TEMPLATE_DATES))
     if kind == "prices":
-        head.append("# Values: prices, NAVs or index levels in the asset's currency. Example values are illustrative.")
+        head.append("# " + tr("Values: prices, NAVs or index levels in the asset's currency. Example values are "
+                              "illustrative."))
         levels = 100 * np.cumprod(1 + rets)
         rows = [f"{d.date().isoformat()},{v:.2f}" for d, v in zip(_TEMPLATE_DATES, levels)]
         return "\n".join(head + ["date,close", *rows]) + "\n"
     if kind == "returns_pct":
-        head.append("# Values: returns for each period in percent (1.25 means +1.25%). Example values are illustrative.")
+        head.append("# " + tr("Values: returns for each period in percent (1.25 means +1.25%). Example values are "
+                              "illustrative."))
         rows = [f"{d.date().isoformat()},{100 * r:.2f}" for d, r in zip(_TEMPLATE_DATES, rets)]
         return "\n".join(head + ["date,return_pct", *rows]) + "\n"
-    head.append("# Values: returns for each period as decimals (0.0125 means +1.25%). Example values are illustrative.")
+    head.append("# " + tr("Values: returns for each period as decimals (0.0125 means +1.25%). Example values are "
+                          "illustrative."))
     rows = [f"{d.date().isoformat()},{r:.4f}" for d, r in zip(_TEMPLATE_DATES, rets)]
     return "\n".join(head + ["date,return", *rows]) + "\n"

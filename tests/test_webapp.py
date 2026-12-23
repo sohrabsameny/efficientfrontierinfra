@@ -184,7 +184,7 @@ def test_add_own_data_and_use_it(app):
     assert "48 monthly values" in at.text[0].value
     at.text_input(key="own_key_0").input("EUFUND").run()
     at.text_input(key="own_ccy_0").input("EUR").run()
-    assert at.selectbox(key="own_cat_0").value is None  # follows the asset class unless chosen
+    assert at.selectbox(key="own_cat_0").value == ""  # follows the asset class unless chosen
     at.selectbox(key="own_class_0").set_value("fund").run()
     at.selectbox(key="own_cat_0").set_value("real_estate").run()
     _button(at, "Add to your assets").click().run()
@@ -261,7 +261,8 @@ def test_hover_cards_can_be_switched_off(app):
     import efrontier.webapp.state as state
 
     def cards(at):
-        found = [e.proto for e in at.main if getattr(e, "type", "") == "bidi_component"]
+        found = [e.proto for e in at.main if getattr(e, "type", "") == "bidi_component"
+                 and e.proto.component_name == "efrontier_learn"]
         return json.loads(found[0].json) if found else None
 
     at = app

@@ -51,9 +51,10 @@ import numpy as np
 import pandas as pd
 
 from .errors import EfrontierError, InputError, OptimisationError
+from .i18n import N_, Text, listing, msg, number, reason
 from .model import Constraints, FrontierResult, MarketInputs, Portfolio
 
-LABEL = "Wasserstein DRO"
+LABEL = N_("Wasserstein DRO")
 RADIUS_UNITS = ("volatility", "return")
 GRID_MULTIPLES = (0.0,) + tuple(b * 10.0**k for k in (-3, -2, -1, 0) for b in (1, 2, 3, 5, 7))
 MIN_BLOCK = 20  # held-out returns per fold, at least
@@ -75,15 +76,15 @@ class DROSettings:
 
     def __post_init__(self) -> None:
         if self.radius is not None and not (math.isfinite(self.radius) and self.radius >= 0):
-            raise InputError("the Wasserstein radius must be zero or a positive number")
+            raise InputError(msg("the Wasserstein radius must be zero or a positive number"))
         if self.radius_unit not in RADIUS_UNITS:
-            raise InputError(f"the radius unit must be one of {', '.join(RADIUS_UNITS)}")
+            raise InputError(msg("the radius unit must be one of {choices}", choices=listing(RADIUS_UNITS)))
         if not (math.isfinite(self.risk_aversion) and self.risk_aversion >= 0):
-            raise InputError("the CVaR weight must be zero or a positive number")
+            raise InputError(msg("the CVaR weight must be zero or a positive number"))
         if not 0.5 <= self.cvar_level < 1:
-            raise InputError("the CVaR level must lie between 0.5 and 1 (for example 0.95)")
+            raise InputError(msg("the CVaR level must lie between 0.5 and 1 (for example 0.95)"))
         if not 2 <= int(self.folds) <= 10:
-            raise InputError("cross-validation needs between 2 and 10 folds")
+            raise InputError(msg("cross-validation needs between 2 and 10 folds"))
 
     @property
     def slope(self) -> float:
@@ -180,8 +181,8 @@ class MeanCVaR:
             if status in (cp.UNBOUNDED, cp.UNBOUNDED_INACCURATE, cp.INFEASIBLE, cp.INFEASIBLE_INACCURATE):
                 break
         if status in (cp.UNBOUNDED, cp.UNBOUNDED_INACCURATE):
-            raise OptimisationError("the worst-case mean-CVaR problem is unbounded: limit the positions")
-        raise OptimisationError(f"the worst-case mean-CVaR problem was not solved (status {status})")
+            raise OptimisationError(msg("the worst-case mean-CVaR problem is unbounded: limit the positions"))
+        raise OptimisationError(msg("the worst-case mean-CVaR problem was not solved (status {status})", status=status))
 
 
 # --------------------------------------------------------------------------- radius
@@ -214,8 +215,8 @@ def cross_validate(returns: np.ndarray, constraints: Constraints, settings: DROS
     t = len(r)
     k = min(int(settings.folds), t // MIN_BLOCK)
     if k < 2:
-        raise InputError(f"cross-validating the Wasserstein radius needs at least {2 * MIN_BLOCK} returns and this "
-                         f"run has {t}; set the radius yourself")
+        raise InputError(msg("cross-validating the Wasserstein radius needs at least {least} returns and this run "
+                             "has {n}; set the radius yourself", least=2 * MIN_BLOCK, n=t))
     grid = np.asarray(grid, dtype=float)
     blocks = np.array_split(np.arange(t), k)
     costs = np.empty((k, len(grid)))
@@ -297,7 +298,7 @@ def robust_frontier(inputs: MarketInputs, constraints: Constraints, radius: floa
 
     w_low = solve(cp.Problem(cp.Minimize(sd), base))
     if w_low is None:
-        raise OptimisationError("no robust minimum-risk portfolio")
+        raise OptimisationError(msg("no robust minimum-risk portfolio"))
     w_high = solve(cp.Problem(cp.Maximize(mean), base))
     low = worst_mean(w_low)
     if w_high is not None:
@@ -390,15 +391,19 @@ class DROResult:
         return {"radius": self.radius, "worst_case_return": wr, "worst_case_volatility": wv,
                 **portfolio_stats(self.returns, w, self.settings, self.radius)}
 
-    def radius_text(self) -> str:
-        source = f"{self.cv.folds}-fold cross-validation" if self.cv is not None else "your setting"
-        return (f"radius {self.radius_multiple:.3g} x the median asset volatility a period "
-                f"({self.radius:.3g} in returns a period), from {source}")
+    def radius_text(self) -> Text:
+        how = msg("{folds}-fold cross-validation", folds=self.cv.folds) if self.cv is not None else msg("your setting")
+        return msg("radius {radius} x the median asset volatility a period ({returns} in returns a period), from "
+                   "{how}", radius=number(self.radius_multiple, ".3g"), returns=number(self.radius, ".3g"), how=how)
 
-    def describe(self) -> str:
+    def describe(self) -> Text:
         s = self.settings
-        rho = "" if s.risk_aversion == 1 else f"{s.risk_aversion:g} x "
-        return f"worst case of mean loss + {rho}CVaR {s.cvar_level:.0%} over a Wasserstein ball, {self.radius_text()}"
+        level = number(s.cvar_level, ".0%")
+        if s.risk_aversion == 1:
+            return msg("worst case of mean loss + CVaR {level} over a Wasserstein ball, {radius}", level=level,
+                       radius=self.radius_text())
+        return msg("worst case of mean loss + {weight} x CVaR {level} over a Wasserstein ball, {radius}",
+                   weight=number(s.risk_aversion, "g"), level=level, radius=self.radius_text())
 
     def to_dict(self, assets: Sequence[str]) -> dict:
         s = self.settings
@@ -438,14 +443,14 @@ def compute(
     if isinstance(returns, pd.DataFrame):
         missing = [a for a in inputs.assets if a not in returns.columns]
         if missing:
-            raise InputError(f"no returns for {', '.join(missing)}")
+            raise InputError(msg("no returns for {missing}", missing=listing(missing)))
         returns = returns[list(inputs.assets)].to_numpy(dtype=float)
     r = np.asarray(returns, dtype=float)
     r = r[np.isfinite(r).all(axis=1)]
     if len(r) < 10:
-        raise InputError(f"the Wasserstein DRO needs at least 10 returns; this run has {len(r)}")
+        raise InputError(msg("the Wasserstein DRO needs at least 10 returns; this run has {n}", n=len(r)))
     if not periods_per_year or periods_per_year <= 0:
-        raise InputError("the Wasserstein DRO needs the number of return periods per year")
+        raise InputError(msg("the Wasserstein DRO needs the number of return periods per year"))
     vols = r.std(axis=0, ddof=1)
     scale = float(np.median(vols[vols > 0])) if (vols > 0).any() else 1.0
     notes: list[str] = []
@@ -458,11 +463,12 @@ def compute(
         cv = cross_validate(r, box, settings, scale, grid)
         radius = cv.radius
         if cv.folds < settings.folds:
-            notes.append(f"Only {len(r)} returns, so the radius comes from {cv.folds} folds of at least {MIN_BLOCK} "
-                         f"returns each instead of {settings.folds}.")
+            notes.append(msg("Only {n} returns, so the radius comes from {folds} folds of at least {least} returns "
+                             "each instead of {wanted}.", n=len(r), folds=cv.folds, least=MIN_BLOCK,
+                             wanted=settings.folds))
         if radius == 0:
-            notes.append("Every fold did best out of sample at radius 0, so the worst-case portfolio is the historical "
-                         "mean-CVaR optimum: the held-out data did not reward robustness here.")
+            notes.append(msg("Every fold did best out of sample at radius 0, so the worst-case portfolio is the "
+                             "historical mean-CVaR optimum: the held-out data did not reward robustness here."))
     else:
         radius = float(settings.radius) * (scale if settings.radius_unit == "volatility" else 1.0)
     model = MeanCVaR(r, box, settings, scale)
@@ -473,8 +479,8 @@ def compute(
         path.append(PathPoint(float(eps), w, st["cost_period"], st["worst_case_cost_period"]))
     w_best = model.solve(radius)
     if cap and _on_cap(w_best, frontier.constraints, cap):
-        notes.append(f"Short selling has no position limits here, so the search caps each position at {cap:.1f} times "
-                     "capital, and the worst-case portfolio rests on that cap.")
+        notes.append(msg("Short selling has no position limits here, so the search caps each position at {cap} times "
+                         "capital, and the worst-case portfolio rests on that cap.", cap=number(cap, ".1f")))
     portfolio = Portfolio.from_weights(w_best, inputs, risk_free_rate, LABEL)
     robust: list[RobustPoint] = []
     if settings.robust_frontier:
@@ -483,8 +489,8 @@ def compute(
                 robust = robust_frontier(inputs, box, radius, periods_per_year, risk_free_rate,
                                          reference=list(w_front))
             except EfrontierError as exc:
-                notes.append(f"No robust mean-variance frontier: {exc}.")
+                notes.append(msg("No robust mean-variance frontier: {reason}.", reason=reason(exc)))
         else:
-            notes.append("At radius 0 the robust mean-variance frontier is the efficient frontier itself.")
+            notes.append(msg("At radius 0 the robust mean-variance frontier is the efficient frontier itself."))
     return DROResult(settings, float(radius), scale, float(periods_per_year), portfolio, path, r, inputs, cv, robust,
                      notes)

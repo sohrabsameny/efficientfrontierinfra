@@ -24,22 +24,15 @@ import numpy as np
 import pandas as pd
 
 from ..errors import InputError
+from ..i18n import N_, form, msg, number
 from .common import (
-    MarketData,
-    MethodResult,
-    clip_to_bounds,
-    costs_vector,
-    gain_test,
-    growth_frame,
-    metrics,
-    month_ends,
-    per_year,
-    schedule,
-    simulate,
+    MarketData, MethodResult, clip_to_bounds, costs_vector, gain_test, growth_frame, metrics, month_ends, per_year,
+    points, schedule, sharpe_text, simulate,
 )
 
 KEY = "diversity"
-TITLE = "Diversity weighting"
+TITLE = N_("Diversity weighting")
+WEIGHTED = form("Diversity-weighted (p = {p})")
 
 
 @dataclass
@@ -61,7 +54,7 @@ def diversity_weights(mu: np.ndarray, p: float) -> np.ndarray:
     held = x > 0
     out = np.zeros(len(x))
     if not held.any():
-        raise InputError("the benchmark holds nothing")
+        raise InputError(msg("the benchmark holds nothing"))
     if abs(p) < 1e-12:
         out[held] = 1.0 / held.sum()
         return out
@@ -81,10 +74,10 @@ def generating_log(mu: np.ndarray, p: float) -> float:
 
 def label(p: float) -> str:
     if abs(p) < 1e-12:
-        return "Equal weight (p = 0)"
+        return N_("Equal weight (p = 0)")
     if abs(p - 1.0) < 1e-12:
-        return "Market (p = 1)"
-    return f"Diversity-weighted (p = {p:g})"
+        return N_("Market (p = 1)")
+    return WEIGHTED(p=number(p, "g"))
 
 
 def run(market: MarketData, settings: DiversitySettings | None = None, weights: dict | None = None,
@@ -95,19 +88,19 @@ def run(market: MarketData, settings: DiversitySettings | None = None, weights: 
     assets = list(rets.columns)
     n = len(assets)
     if len(rets) < 126:
-        raise InputError("diversity weighting needs at least six months of shared prices")
+        raise InputError(msg("diversity weighting needs at least six months of shared prices"))
     p0, p_end = prices.iloc[0].to_numpy(dtype=float), prices.iloc[-1].to_numpy(dtype=float)
     if s.caps:
         caps = np.array([float(s.caps.get(a, np.nan)) for a in assets])
         if not np.all(np.isfinite(caps)) or (caps <= 0).any():
-            raise InputError("give a positive market capitalisation for every asset")
+            raise InputError(msg("give a positive market capitalisation for every asset"))
         start_mix = caps * p0 / p_end
-        source = "your market capitalisations, carried back with prices"
+        source = msg("your market capitalisations, carried back with prices")
     else:
         start_mix = np.array([float((weights or {}).get(a, 1.0 / n if weights is None else 0.0)) for a in assets])
-        source = "the base portfolio, bought once and left to drift"
+        source = msg("the base portfolio, bought once and left to drift")
     if start_mix.sum() <= 0 or (start_mix < 0).any():
-        raise InputError("the starting mix of the benchmark must be long-only with some weight")
+        raise InputError(msg("the starting mix of the benchmark must be long-only with some weight"))
     start_mix = start_mix / start_mix.sum()
     held = start_mix * (prices.to_numpy(dtype=float) / p0)
     mu = pd.DataFrame(held / held.sum(axis=1, keepdims=True), index=prices.index, columns=assets)
@@ -116,7 +109,7 @@ def run(market: MarketData, settings: DiversitySettings | None = None, weights: 
     ends = month_ends(rets.index)
     first = rets.index[0]
     market_bt = simulate(rets, rf, schedule(rets.index, {prices.index[0]: start_mix}), costs)
-    runs, values = {"Market (buy-and-hold)": market_bt}, sorted(set(s.grid) | {s.p}, reverse=True)
+    runs, values = {N_("Market (buy-and-hold)"): market_bt}, sorted(set(s.grid) | {s.p}, reverse=True)
     for p in values:
         dec = {prices.index[0]: clip_to_bounds(diversity_weights(start_mix, p), market.constraints)}
         dec.update({d: clip_to_bounds(diversity_weights(mu.loc[d].to_numpy(), p), market.constraints)
@@ -140,10 +133,11 @@ def run(market: MarketData, settings: DiversitySettings | None = None, weights: 
     a, m = strategies[chosen], strategies["Market (buy-and-hold)"]
     diff = (a.get("cagr") or 0.0) - (m.get("cagr") or 0.0)
     headline = {
-        "value": diff, "unit": "points a year", "label": f"Growth over the drifting benchmark (p = {s.p:g})",
-        "text": f"{diff * 100:+.2f} points a year; Sharpe {a.get('sharpe') or 0:.2f} against {m.get('sharpe') or 0:.2f}",
-        "detail": f"drift {mine['drift_per_year'] * 100:+.2f} and generating function "
-                  f"{mine['generating_function_per_year'] * 100:+.2f} log points a year",
+        "value": diff, "unit": "points a year", "label": msg("Growth over the drifting benchmark (p = {p})",
+                                                             p=number(s.p, "g")),
+        "text": sharpe_text(a, m),
+        "detail": msg("drift {drift} and generating function {function} log points a year",
+                      drift=points(mine["drift_per_year"]), function=points(mine["generating_function_per_year"])),
     }
     return MethodResult(
         KEY, TITLE, tuple(assets), dict(market.names), first.date(), rets.index[-1].date(),

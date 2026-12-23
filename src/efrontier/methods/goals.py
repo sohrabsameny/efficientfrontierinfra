@@ -29,11 +29,12 @@ import pandas as pd
 from scipy.special import ndtr
 
 from ..errors import InputError
+from ..i18n import N_, msg, number
 from .common import MarketData, MethodResult, per_year, shrunk_covariance, tidy
 from .solver import MeanVariance
 
 KEY = "goals"
-TITLE = "Goals-based planner"
+TITLE = N_("Goals-based planner")
 BLOCK = 3
 
 
@@ -56,7 +57,7 @@ def frontier_mixes(mu: np.ndarray, cov: np.ndarray, constraints, count: int) -> 
     found = [solver.solve(mu, cov, g) for g in np.geomspace(3000.0, 0.05, 36)]
     w = np.array([x for x in found if x is not None])
     if not len(w):
-        raise InputError("no efficient mix could be computed within the limits")
+        raise InputError(msg("no efficient mix could be computed within the limits"))
     vol = np.sqrt(np.einsum("ij,jk,ik->i", w, cov, w))
     order = np.argsort(vol)
     w, vol = w[order], vol[order]
@@ -99,7 +100,7 @@ def run(market: MarketData, settings: GoalSettings | None = None, weights: dict 
         progress=None) -> MethodResult:
     s = settings or GoalSettings()
     if s.initial <= 0:
-        raise InputError("the planner needs a starting amount above zero")
+        raise InputError(msg("the planner needs a starting amount above zero"))
     assets = list(market.assets)
     ppy = per_year(market.returns.index)
     daily = market.returns.to_numpy(dtype=float)
@@ -111,7 +112,7 @@ def run(market: MarketData, settings: GoalSettings | None = None, weights: dict 
     log_mean = 12.0 * np.log(np.maximum(1.0 + mixes @ target / 12.0, 0.05)) - vol**2 / 2  # monthly compounding
     monthly = market.prices.resample("ME").last().pct_change().dropna().to_numpy(dtype=float)
     if len(monthly) < 24:
-        raise InputError("the planner needs at least two years of shared prices")
+        raise InputError(msg("the planner needs at least two years of shared prices"))
     monthly = np.maximum(monthly - monthly.mean(axis=0) + target / 12.0, -0.99)
     rng = np.random.default_rng(0)
     starts = rng.integers(0, len(monthly), (s.simulations, s.horizon, 12 // BLOCK))
@@ -147,7 +148,7 @@ def run(market: MarketData, settings: GoalSettings | None = None, weights: dict 
     def dynamic(t, x):
         return choice[t][np.clip(np.round((np.log(np.maximum(x, 1e-9)) - cells[0]) / span).astype(int), 0, len(cells) - 1)]
 
-    names = ("Goal planner", "Best fixed mix", "Glide path")
+    names = (N_("Goal planner"), N_("Best fixed mix"), N_("Glide path"))
     paths = dict(zip(names, (follow(dynamic), follow(always(best)), follow(lambda t, x: np.full(len(x), glide[t])))))
     won = {k: float((p[-1] >= goal).mean()) for k, p in paths.items()}
     strategies = {k: {"chance": won[k], "chance_in_model": {names[0]: chance, names[1]: float(fixed[best])}.get(k),
@@ -166,17 +167,25 @@ def run(market: MarketData, settings: GoalSettings | None = None, weights: dict 
     return MethodResult(
         KEY, TITLE, tuple(assets), dict(market.names), market.start, market.end, {**asdict(s), "goal_used": goal},
         strategies, growth,
-        {"value": diff, "unit": "points of probability", "label": "Chance of the goal over the best fixed mix",
-         "text": f"{won[names[0]]:.0%} chance of reaching {goal:,.0f} in {s.horizon} years, against {won[names[1]]:.0%} "
-                 f"for the best fixed mix and {won[names[2]]:.0%} for a glide path",
-         "detail": f"start with mix {now + 1} of {s.mixes} ({vol[now]:.0%} volatility); in the worst tenth of futures it "
-                   f"ends below {strategies[names[0]]['bad_case_of_goal']:.0%} of the goal, the fixed mix below "
-                   f"{strategies[names[1]]['bad_case_of_goal']:.0%}"},
+        {"value": diff, "unit": "points of probability", "label": msg("Chance of the goal over the best fixed mix"),
+         "text": msg("{chance} chance of reaching {goal} in {years} years, against {fixed} for the best fixed mix "
+                     "and {glide} for a glide path", chance=number(won[names[0]], ".0%"), goal=number(goal, ",.0f"),
+                     years=s.horizon, fixed=number(won[names[1]], ".0%"), glide=number(won[names[2]], ".0%")),
+         "detail": msg("start with mix {mix} of {n} ({volatility} volatility); in the worst tenth of futures it ends "
+                       "below {planner} of the goal, the fixed mix below {fixed}", mix=now + 1, n=s.mixes,
+                       volatility=number(vol[now], ".0%"),
+                       planner=number(strategies[names[0]]["bad_case_of_goal"], ".0%"),
+                       fixed=number(strategies[names[1]]["bad_case_of_goal"], ".0%"))},
         {}, tables={"start": pd.DataFrame({"asset": assets, "name": [market.names.get(a, a) for a in assets],
                                            "weight": tidy(mixes[now])}), "mixes": table},
         extras={"policy": policy, "cards": [
-            ("Goal planner's chance", f"{won[names[0]]:.0%}", f"Share of {s.simulations:,} simulated futures that reach {goal:,.0f}"),
-            ("Best fixed mix's chance", f"{won[names[1]]:.0%}", "The single mix with the highest chance, held throughout")]},
-        notes=[*market.notes, "Simulated futures, not a forecast: they repeat this history's risks around shrunken means."],
+            (msg("Goal planner's chance"), number(won[names[0]], ".0%"),
+             msg("Share of {n} simulated futures that reach {goal}", n=number(s.simulations, ","),
+                 goal=number(goal, ",.0f"))),
+            (msg("Best fixed mix's chance"), number(won[names[1]], ".0%"),
+             msg("The single mix with the highest chance, held throughout"))]},
+        notes=[*market.notes, msg("Simulated futures, not a forecast: they repeat this history's risks around "
+                                  "shrunken means.")],
         rf_source=market.rf_source,
-        verdict_text=f"simulated, give or take {2 * error * 100:.1f} points; a better chance of the goal, not a higher return")
+        verdict_text=msg("simulated, give or take {points} points; a better chance of the goal, not a higher return",
+                         points=number(2 * error * 100, ".1f")))

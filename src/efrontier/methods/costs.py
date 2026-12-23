@@ -19,22 +19,16 @@ import numpy as np
 import pandas as pd
 
 from ..errors import InputError
+from ..i18n import N_, form, msg, number
 from .common import (
-    DAYS,
-    Backtest,
-    MarketData,
-    MethodResult,
-    costs_vector,
-    gain_test,
-    growth_frame,
-    metrics,
-    month_ends,
+    DAYS, Backtest, MarketData, MethodResult, costs_vector, gain_test, growth_frame, metrics, month_ends, points,
     shrunk_covariance,
 )
 from .solver import MeanVariance
 
 KEY = "costs"
-TITLE = "Trading costs"
+TITLE = N_("Trading costs")
+WITH = form("With the cost term (x{multiplier})")
 HORIZON = 21  # trading days between rebalances
 
 
@@ -91,25 +85,25 @@ def run(market: MarketData, settings: CostSettings | None = None, weights: dict 
     settings = settings or CostSettings()
     rets = market.returns
     if len(rets) < settings.lookback_days + 2 * HORIZON:
-        raise InputError(f"trading costs need more than {settings.lookback_days / DAYS:.0f} year of shared prices "
-                         "plus a few months to test")
+        raise InputError(msg("trading costs need more than {years} year of shared prices plus a few months to test",
+                             years=number(settings.lookback_days / DAYS, ".0f")))
     assets = list(rets.columns)
     costs = costs_vector(assets, settings.cost_bp, settings.asset_costs)
     pos = {d: i for i, d in enumerate(rets.index)}
     rows = {pos[d] + 1 for d in month_ends(rets.index) if settings.lookback_days <= pos[d] < len(rets) - 1}
     if not rows:
-        raise InputError("no month has enough history before it to re-optimise")
+        raise InputError(msg("no month has enough history before it to re-optimise"))
     problem = MeanVariance(market.constraints)
     multipliers = sorted(set(settings.sweep) | {settings.multiplier, 0.0})
     runs: dict[float, Backtest] = {}
     for k, m in enumerate(multipliers):
         if progress:
-            progress(f"cost multiplier {m:g} ({k + 1} of {len(multipliers)})")
+            progress(msg("cost multiplier {value} ({i} of {n})", value=number(m, "g"), i=k + 1, n=len(multipliers)))
         runs[m] = policy(rets, market.rf, problem, costs, m, settings, rows)
     rf = market.rf
     with_, without = runs[settings.multiplier], runs[0.0]
-    label_with = f"With the cost term (x{settings.multiplier:g})"
-    strategies = {label_with: metrics(with_.net, rf, with_), "Without the cost term": metrics(without.net, rf, without)}
+    label_with = WITH(multiplier=number(settings.multiplier, "g"))
+    strategies = {label_with: metrics(with_.net, rf, with_), N_("Without the cost term"): metrics(without.net, rf, without)}
     sweep = pd.DataFrame([{"multiplier": m, **{k: metrics(bt.net, rf, bt).get(k) for k in
                                                 ("cagr", "sharpe", "volatility", "turnover_per_year", "cost_per_year")}}
                           for m, bt in runs.items()])
@@ -117,10 +111,14 @@ def run(market: MarketData, settings: CostSettings | None = None, weights: dict 
     a, b = strategies[label_with], strategies["Without the cost term"]
     diff = (a.get("cagr") or 0.0) - (b.get("cagr") or 0.0)
     headline = {
-        "value": diff, "unit": "points a year", "label": "Net growth over cost-blind rebalancing",
-        "text": f"{diff * 100:+.2f} points a year; net Sharpe {a.get('sharpe') or 0:.2f} against {b.get('sharpe') or 0:.2f}",
-        "detail": f"turnover {a.get('turnover_per_year') or 0:.0%} against {b.get('turnover_per_year') or 0:.0%} a year; "
-                  f"costs {(a.get('cost_per_year') or 0) * 1e4:.0f} against {(b.get('cost_per_year') or 0) * 1e4:.0f} bp a year",
+        "value": diff, "unit": "points a year", "label": msg("Net growth over cost-blind rebalancing"),
+        "text": msg("{points} points a year; net Sharpe {sharpe} against {base}", points=points(diff),
+                    sharpe=number(a.get("sharpe") or 0, ".2f"), base=number(b.get("sharpe") or 0, ".2f")),
+        "detail": msg("turnover {turnover} against {turnover_base} a year; costs {cost} against {cost_base} bp a year",
+                      turnover=number(a.get("turnover_per_year") or 0, ".0%"),
+                      turnover_base=number(b.get("turnover_per_year") or 0, ".0%"),
+                      cost=number((a.get("cost_per_year") or 0) * 1e4, ".0f"),
+                      cost_base=number((b.get("cost_per_year") or 0) * 1e4, ".0f")),
     }
     return MethodResult(
         "costs", TITLE, tuple(assets), dict(market.names), with_.net.index[0].date(), with_.net.index[-1].date(),

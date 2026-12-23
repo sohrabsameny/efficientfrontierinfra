@@ -21,6 +21,7 @@ import numpy as np
 from scipy import linalg
 
 from ..errors import InputError
+from ..i18n import msg, number
 from ..model import Constraints, FrontierResult, MarketInputs, Portfolio
 
 COND_WARN = 1e10
@@ -63,16 +64,16 @@ def frontier_constants(inputs: MarketInputs) -> FrontierConstants:
     cov = inputs.cov
     if inputs.n > 1 and inputs.riskless.any():
         raise InputError(
-            f"{inputs.riskless_names()} no risk, so the covariance matrix is singular and the closed-form frontier "
-            "does not exist; use the qp engine"
+            msg("{assets} {n|has|have} no risk, so the covariance matrix is singular and the closed-form frontier "
+                "does not exist; use the qp engine", **inputs.riskless_names())
         )
     try:
         factor = linalg.cho_factor(cov, lower=True, check_finite=False)
     except linalg.LinAlgError:
         raise InputError(
-            "covariance matrix is singular (an asset is a linear combination of others, or has zero "
-            "variance), so the closed-form frontier does not exist; use a shrinkage estimator such as "
-            "ledoit_wolf, remove duplicate assets, or use the qp engine"
+            msg("covariance matrix is singular (an asset is a linear combination of others, or has zero variance), "
+                "so the closed-form frontier does not exist; use a shrinkage estimator such as ledoit_wolf, remove "
+                "duplicate assets, or use the qp engine")
         ) from None
     ones = np.ones(inputs.n)
     x1 = linalg.cho_solve(factor, ones, check_finite=False)
@@ -101,13 +102,13 @@ def analytic_frontier(
 ) -> FrontierResult:
     """Exact minimum-variance set when only the budget constraint applies."""
     if n_points < 2:
-        raise InputError("n_points must be at least 2")
+        raise InputError(msg("n_points must be at least 2"))
     k = frontier_constants(inputs)
     warnings: list[str] = []
     if k.condition_number > COND_WARN:
         warnings.append(
-            f"covariance matrix is ill-conditioned (condition number {k.condition_number:.2e}); "
-            "frontier weights may be unstable, consider the ledoit_wolf estimator"
+            msg("covariance matrix is ill-conditioned (condition number {condition_number}); frontier weights may be "
+                "unstable, consider the ledoit_wolf estimator", condition_number=number(k.condition_number, ".2e"))
         )
     rf = risk_free_rate
     constraints = Constraints.unconstrained(inputs.assets)
@@ -115,7 +116,7 @@ def analytic_frontier(
 
     degenerate = k.d <= 1e-12 * max(k.a * k.c, k.b * k.b, 1e-300)
     if degenerate:
-        warnings.append("all assets have the same expected return, so the frontier is a single point (the GMV)")
+        warnings.append(msg("all assets have the same expected return, so the frontier is a single point (the GMV)"))
         efficient = [gmv]
         inefficient: list[Portfolio] = []
     else:
@@ -137,8 +138,9 @@ def analytic_frontier(
             tangency = Portfolio.from_weights((k.xm - rf * k.x1) / s, inputs, rf, label="Tangency")
         else:
             warnings.append(
-                f"the risk-free rate ({rf:.4%}) is not below the GMV return ({k.gmv_return:.4%}); with "
-                "unrestricted short selling the Sharpe ratio has no maximum, so no tangency portfolio is reported"
+                msg("the risk-free rate ({rf}) is not below the GMV return ({gmv_return}); with unrestricted short "
+                    "selling the Sharpe ratio has no maximum, so no tangency portfolio is reported",
+                    rf=number(rf, ".4%"), gmv_return=number(k.gmv_return, ".4%"))
             )
 
     return FrontierResult(

@@ -10,6 +10,7 @@ from __future__ import annotations
 import streamlit as st
 
 from efrontier.glossary import HOVER_JS, asset_entry, explain, glossary, payload, tip
+from efrontier.i18n import tr
 from efrontier.webapp.state import workspace
 
 _JS = HOVER_JS.read_text(encoding="utf-8") + """
@@ -25,7 +26,7 @@ def explain_asset(key: str) -> str:
 
 def explain_on_hover() -> None:
     """The switch in the footer, and the hover cards while it is on."""
-    if st.toggle("Explain phrases on hover", True, key="learn_on", persist_state="session", help=tip("explain_hover")):
+    if st.toggle(tr("Explain phrases on hover"), True, key="learn_on", persist_state="session", help=tip("explain_hover")):
         mine = [e for e in workspace().registry.entries(include_builtin=False) if e.key not in glossary()]
         cards = st.components.v2.component("efrontier_learn", html="<span></span>", js=_JS)
         cards(data=payload(asset_entry(e) for e in mine), key="learn_cards")

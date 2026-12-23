@@ -15,11 +15,12 @@ from dataclasses import asdict, dataclass
 import numpy as np
 import pandas as pd
 
+from ..i18n import N_, msg, number
 from .common import MarketData, MethodResult, decision_dates, policy_result, shrunk_covariance, weights_table
 from .solver import MeanVariance
 
 KEY = "shrinkage"
-TITLE = "Nonlinear covariance shrinkage"
+TITLE = N_("Nonlinear covariance shrinkage")
 
 
 @dataclass
@@ -69,8 +70,8 @@ def run(market: MarketData, settings: ShrinkageSettings | None = None, weights: 
     pos = {d: i for i, d in enumerate(market.returns.index)}
     dates = decision_dates(market, max(s.lookback_days, 30), TITLE)
     solver = MeanVariance(market.constraints)
-    estimators = {"Nonlinear (QIS)": qis, "Linear (Ledoit-Wolf)": shrunk_covariance,
-                  "Sample": lambda x: np.cov(x, rowvar=False)}
+    estimators = {N_("Nonlinear (QIS)"): qis, N_("Linear (Ledoit-Wolf)"): shrunk_covariance,
+                  N_("Sample"): lambda x: np.cov(x, rowvar=False)}
     decisions = {k: {} for k in estimators}
     last = {k: np.full(n, 1.0 / n) for k in estimators}
     for d in dates:
@@ -87,8 +88,9 @@ def run(market: MarketData, settings: ShrinkageSettings | None = None, weights: 
 
     def detail(m: dict) -> str:
         a, b, c = (m[k].get("volatility") or 0.0 for k in estimators)
-        return f"volatility {a:.2%} against {b:.2%} with linear shrinkage and {c:.2%} with none"
+        return msg("volatility {nonlinear} against {linear} with linear shrinkage and {sample} with none",
+                   nonlinear=number(a, ".2%"), linear=number(b, ".2%"), sample=number(c, ".2%"))
 
     return policy_result(KEY, TITLE, market, asdict(s), decisions, "Nonlinear (QIS)", "Linear (Ledoit-Wolf)", 1,
-                         "Growth over linear shrinkage", detail, s.cost_bp,
+                         msg("Growth over linear shrinkage"), detail, s.cost_bp,
                          tables={"eigenvalues": eigen, "weights": weights_table(assets, market.names, last)})

@@ -28,12 +28,13 @@ from pathlib import Path
 import pandas as pd
 
 from ..errors import DataUnavailableError, EfrontierError
+from ..i18n import N_, day, msg, reason
 from .base import DataSource
 from .cache import PriceCache
 
 #: The base currencies the app offers, in menu order.
-BASE_CURRENCIES = {"USD": "US dollar", "CNY": "Chinese yuan", "JPY": "Japanese yen", "EUR": "Euro",
-                   "GBP": "British pound"}
+BASE_CURRENCIES = {"USD": N_("US dollar"), "CNY": N_("Chinese yuan"), "JPY": N_("Japanese yen"), "EUR": N_("Euro"),
+                   "GBP": N_("British pound")}
 FX_FILE = Path(__file__).with_name("fx_history.csv")
 CASH_FILE = Path(__file__).with_name("cash_rates.csv")
 #: Column of the shipped file, Yahoo symbol, and whether both quote units per dollar rather than dollars per unit.
@@ -47,10 +48,10 @@ MAX_STALE_DAYS = 7
 CASH_STALE_DAYS = 75
 #: currency -> (FRED series that continues the shipped history, description)
 CASH_SERIES = {
-    "GBP": ("IUDSOIA", "SONIA overnight rate (FRED IUDSOIA)"),
-    "EUR": ("ECBESTRVOLWGTTRMDMNRT", "euro overnight rate (€STR; FRED)"),
-    "JPY": ("IRSTCI01JPM156N", "yen overnight call rate (FRED IRSTCI01JPM156N)"),
-    "CNY": ("IR3TIB01CNM156N", "3-month yuan interbank rate (FRED IR3TIB01CNM156N)"),
+    "GBP": ("IUDSOIA", msg("SONIA overnight rate (FRED IUDSOIA)")),
+    "EUR": ("ECBESTRVOLWGTTRMDMNRT", msg("euro overnight rate (€STR; FRED)")),
+    "JPY": ("IRSTCI01JPM156N", msg("yen overnight call rate (FRED IRSTCI01JPM156N)")),
+    "CNY": ("IR3TIB01CNM156N", msg("3-month yuan interbank rate (FRED IR3TIB01CNM156N)")),
 }
 
 
@@ -81,11 +82,11 @@ class FxRates:
         if symbol not in self._live:
             try:
                 if self.source is None:
-                    raise DataUnavailableError("no source of current exchange rates")
+                    raise DataUnavailableError(msg("no source of current exchange rates"))
                 series = (self.cache.get(self.source, symbol, start, None) if self.cache is not None
                           else self.source.fetch(symbol, start, None))
             except DataUnavailableError as exc:
-                self._failed[symbol] = str(exc)
+                self._failed[symbol] = reason(exc)
                 raise
             self._live[symbol] = series.prices
         return self._live[symbol]
@@ -104,8 +105,9 @@ class FxRates:
             live = self._fetch(symbol, last.date())
         except DataUnavailableError as exc:
             if (need - last).days > MAX_STALE_DAYS:
-                raise DataUnavailableError(f"the shipped {ccy} rates end on {last.date()} and newer ones are not "
-                                           f"available: {exc}") from exc
+                raise DataUnavailableError(msg("the shipped {currency} rates end on {date} and newer ones are not "
+                                               "available: {reason}", currency=ccy, date=day(last),
+                                               reason=reason(exc))) from exc
             return shipped
         live = live[live.index > last]
         return pd.concat([shipped, 1.0 / live if inverse else live])
@@ -151,9 +153,9 @@ def cash_rates(workspace, base: str | None, start: date, end: date) -> tuple[pd.
     base = (base or "USD").upper()
     if base == "USD":
         rates = workspace.cache.get(workspace.source("fred"), "DTB3", start, end).prices
-        return rates / 100.0, "3-month T-bill (FRED DTB3)"
+        return rates / 100.0, msg("3-month T-bill (FRED DTB3)")
     if base not in CASH_SERIES:
-        raise DataUnavailableError(f"there is no short-term {base} rate here")
+        raise DataUnavailableError(msg("there is no short-term {base} rate here", base=base))
     series_id, label = CASH_SERIES[base]
     rates = _read(str(CASH_FILE))[base].dropna()
     last = rates.index[-1]

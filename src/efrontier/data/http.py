@@ -8,6 +8,7 @@ from urllib3.util.retry import Retry
 
 from .. import __version__
 from ..errors import DataUnavailableError
+from ..i18n import msg, reason
 
 USER_AGENT = f"efrontier/{__version__} (+efficient frontier research tool)"
 BROWSER_USER_AGENT = (
@@ -48,11 +49,13 @@ def get_json(session: requests.Session, url: str, *, params=None, headers=None, 
     try:
         resp = session.get(url, params=params, headers=headers, timeout=DEFAULT_TIMEOUT)
     except requests.RequestException as exc:
-        raise DataUnavailableError(f"{what}: network error ({exc.__class__.__name__}: {exc})") from exc
+        raise DataUnavailableError(msg("{what}: network error ({error}: {reason})", what=what,
+                                       error=exc.__class__.__name__, reason=reason(exc))) from exc
     if resp.status_code >= 400:
         detail = " ".join(resp.text[:300].split())
-        raise HTTPStatusError(f"{what}: HTTP {resp.status_code} {detail}", resp.status_code)
+        raise HTTPStatusError(msg("{what}: HTTP {status} {detail}", what=what, status=resp.status_code,
+                                  detail=detail), resp.status_code)
     try:
         return resp.json()
     except ValueError as exc:
-        raise DataUnavailableError(f"{what}: response is not JSON") from exc
+        raise DataUnavailableError(msg("{what}: response is not JSON", what=what)) from exc

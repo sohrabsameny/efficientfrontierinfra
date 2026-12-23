@@ -23,15 +23,16 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..errors import EfrontierError, InputError, OptimisationError
+from ..i18n import N_, listing, msg, number, reason
 from ..model import Constraints, MarketInputs, Portfolio
 from .qp import _Model, clean_weights, is_riskless
 
 REFERENCE = ("equal_weight", "inverse_volatility", "risk_parity", "max_diversification")
 LABELS = {
-    "equal_weight": "Equal weight",
-    "inverse_volatility": "Inverse volatility",
-    "risk_parity": "Risk parity",
-    "max_diversification": "Max diversification",
+    "equal_weight": N_("Equal weight"),
+    "inverse_volatility": N_("Inverse volatility"),
+    "risk_parity": N_("Risk parity"),
+    "max_diversification": N_("Max diversification"),
 }
 
 
@@ -49,9 +50,10 @@ def equal_weight(inputs: MarketInputs) -> np.ndarray:
 def inverse_volatility(inputs: MarketInputs) -> np.ndarray:
     vol = inputs.vol
     if inputs.n > 1 and inputs.riskless.any():
-        raise InputError(f"inverse-volatility weights divide by volatility, and {inputs.riskless_names()} none")
+        raise InputError(msg("inverse-volatility weights divide by volatility, and {assets} {n|has|have} none",
+                             **inputs.riskless_names()))
     if (vol <= 0).any():
-        raise InputError("inverse-volatility weights need every asset to have a positive volatility")
+        raise InputError(msg("inverse-volatility weights need every asset to have a positive volatility"))
     w = 1.0 / vol
     return w / w.sum()
 
@@ -66,9 +68,10 @@ def risk_parity(inputs: MarketInputs, budgets: np.ndarray | None = None, tol: fl
     n = inputs.n
     b = np.full(n, 1.0 / n) if budgets is None else np.asarray(budgets, dtype=float)
     if n > 1 and inputs.riskless.any():
-        raise InputError(f"risk parity needs every asset to carry risk, and {inputs.riskless_names()} none")
+        raise InputError(msg("risk parity needs every asset to carry risk, and {assets} {n|has|have} none",
+                             **inputs.riskless_names()))
     if (np.diag(cov) <= 0).any():
-        raise InputError("risk parity needs every asset to have a positive variance")
+        raise InputError(msg("risk parity needs every asset to have a positive variance"))
     y = 1.0 / np.sqrt(np.diag(cov))
     y = y / np.sqrt(y @ cov @ y)  # start at unit volatility
     for _ in range(max_sweeps):
@@ -79,7 +82,7 @@ def risk_parity(inputs: MarketInputs, budgets: np.ndarray | None = None, tol: fl
         if np.max(np.abs(y - y_old)) <= tol * max(1.0, np.max(np.abs(y))):
             break
     else:  # pragma: no cover - convergence is guaranteed for positive-definite matrices
-        raise OptimisationError("risk parity did not converge")
+        raise OptimisationError(msg("risk parity did not converge"))
     return y / y.sum()
 
 
@@ -90,14 +93,16 @@ def _model(inputs: MarketInputs, constraints: Constraints | None) -> _Model:
 
 def max_diversification(inputs: MarketInputs, constraints: Constraints | None = None) -> np.ndarray:
     if inputs.n > 1 and inputs.riskless.any():
-        raise InputError(f"the maximum-diversification portfolio is not unique when an asset has no risk "
-                         f"({inputs.riskless_names()} none): any share of it gives the same ratio")
+        raise InputError(msg("the maximum-diversification portfolio is not unique when an asset has no risk "
+                             "({assets} {n|has|have} none): any share of it gives the same ratio",
+                             **inputs.riskless_names()))
     m = _model(inputs, constraints)
-    w, note = m.max_ratio(inputs.vol, "maximum-diversification portfolio")
+    w, note = m.max_ratio(inputs.vol, msg("maximum-diversification portfolio"))
     if w is None:
-        raise OptimisationError(f"maximum-diversification portfolio not found ({note})")
+        raise OptimisationError(msg("maximum-diversification portfolio not found ({note})", note=note))
     if is_riskless(w, inputs):
-        raise OptimisationError("a mix of these assets has (almost) no risk, so the diversification ratio has no maximum")
+        raise OptimisationError(msg("a mix of these assets has (almost) no risk, so the diversification ratio has no "
+                                    "maximum"))
     return clean_weights(w, m.constraints)
 
 
@@ -105,22 +110,25 @@ def at_return(inputs: MarketInputs, constraints: Constraints | None, target: flo
     """Minimum-variance portfolio with expected return at least ``target``."""
     m = _model(inputs, constraints)
     w = m.at_return(float(target), upward=True)
-    return Portfolio.from_weights(clean_weights(w, m.constraints), inputs, rf, f"Target return {target:.2%}")
+    return Portfolio.from_weights(clean_weights(w, m.constraints), inputs, rf,
+                                  msg("Target return {value}", value=number(target, ".2%")))
 
 
 def at_volatility(inputs: MarketInputs, constraints: Constraints | None, target: float, rf: float | None = None) -> Portfolio:
     """Highest expected return with volatility at most ``target``."""
     m = _model(inputs, constraints)
     w = m.at_volatility(float(target))
-    return Portfolio.from_weights(clean_weights(w, m.constraints), inputs, rf, f"Target volatility {target:.2%}")
+    return Portfolio.from_weights(clean_weights(w, m.constraints), inputs, rf,
+                                  msg("Target volatility {value}", value=number(target, ".2%")))
 
 
 def max_utility(inputs: MarketInputs, constraints: Constraints | None, risk_aversion: float, rf: float | None = None) -> Portfolio:
     if risk_aversion <= 0:
-        raise InputError("risk aversion must be positive")
+        raise InputError(msg("risk aversion must be positive"))
     m = _model(inputs, constraints)
     w = m.max_utility(float(risk_aversion))
-    return Portfolio.from_weights(clean_weights(w, m.constraints), inputs, rf, f"Risk aversion {risk_aversion:g}")
+    return Portfolio.from_weights(clean_weights(w, m.constraints), inputs, rf,
+                                  msg("Risk aversion {value}", value=number(risk_aversion, "g")))
 
 
 def reference_portfolios(
@@ -146,13 +154,14 @@ def reference_portfolios(
     out: dict[str, Reference] = {}
     for key in which:
         if key not in builders:
-            raise InputError(f"unknown reference portfolio '{key}'; choose from {', '.join(REFERENCE)}")
+            raise InputError(msg("unknown reference portfolio '{name}'; choose from {names}", name=key,
+                                 names=listing(REFERENCE)))
         try:
             w = builders[key]()
         except EfrontierError as exc:
             if skipped is None:
                 raise
-            skipped[key] = str(exc)
+            skipped[key] = reason(exc)
             continue
         p = Portfolio.from_weights(w, inputs, rf, LABELS[key])
         out[key] = Reference(key, p, constraints.max_violation(w) <= 1e-7)

@@ -30,7 +30,10 @@ import numpy as np
 import pandas as pd
 
 from .errors import InputError
-from .frequency import PUBLICATION_LAG_DAYS, RANK, SLACK_DAYS, coarsest, detect_frequency, periods_per_year, resample_rule
+from .frequency import (
+    PUBLICATION_LAG_DAYS, RANK, SLACK_DAYS, WORDS, coarsest, detect_frequency, periods_per_year, resample_rule,
+)
+from .i18n import day, listing, msg, number
 from .model import RISKLESS_REL, MarketInputs
 
 FREQUENCIES = ("auto", "daily", "weekly", "monthly", "quarterly")
@@ -57,15 +60,15 @@ class EstimationSettings:
 
     def __post_init__(self) -> None:
         if self.frequency not in FREQUENCIES:
-            raise InputError(f"frequency must be one of {', '.join(FREQUENCIES)}")
+            raise InputError(msg("{name} must be one of {choices}", name="frequency", choices=listing(FREQUENCIES)))
         if self.mean not in MEAN_METHODS:
-            raise InputError(f"mean must be one of {', '.join(MEAN_METHODS)}")
+            raise InputError(msg("{name} must be one of {choices}", name="mean", choices=listing(MEAN_METHODS)))
         if self.covariance not in COV_METHODS:
-            raise InputError(f"covariance must be one of {', '.join(COV_METHODS)}")
+            raise InputError(msg("{name} must be one of {choices}", name="covariance", choices=listing(COV_METHODS)))
         if self.halflife is not None and self.halflife <= 0:
-            raise InputError("halflife must be positive")
+            raise InputError(msg("{name} must be positive", name="halflife"))
         if self.periods_per_year is not None and self.periods_per_year <= 0:
-            raise InputError("periods_per_year must be positive")
+            raise InputError(msg("{name} must be positive", name="periods_per_year"))
 
     def halflife_for(self, frequency: str) -> float:
         return float(self.halflife or DEFAULT_HALFLIFE.get(frequency, 26.0))
@@ -99,7 +102,7 @@ def prepare_series(
 ) -> tuple[dict[str, pd.Series], dict[str, dict], list[str]]:
     """Clean and window each series; report coverage, native frequency and stale histories."""
     if not series:
-        raise InputError("no price series to align")
+        raise InputError(msg("no price series to align"))
     cleaned: dict[str, pd.Series] = {}
     coverage: dict[str, dict] = {}
     for key, s in series.items():
@@ -110,8 +113,8 @@ def prepare_series(
             s = s[s.index <= pd.Timestamp(end)]
         if len(s) < 2:
             raise InputError(
-                f"'{key}' has {len(s)} price{'s' if len(s) != 1 else ''} inside the window; widen the window or "
-                "check its history"
+                msg("'{asset}' has {n} {n|price|prices} inside the window; widen the window or check its history",
+                    asset=key, n=len(s))
             )
         cleaned[key] = s
         coverage[key] = {
@@ -128,13 +131,14 @@ def prepare_series(
         native = coverage[key]["native_frequency"]
         if lag > STALE_DAYS and native in ("monthly", "quarterly") and lag <= PUBLICATION_LAG_DAYS[native]:
             warnings.append(
-                f"{key}: {native} data published with a lag; its last value is for {s.index[-1].date()}, {lag} days "
-                "before the other assets, so the common window ends there"
+                msg("{asset}: {frequency} data published with a lag; its last value is for {date}, {n} days before "
+                    "the other assets, so the common window ends there", asset=key, frequency=WORDS[native],
+                    date=day(s.index[-1]), n=lag)
             )
         elif lag > STALE_DAYS:
             warnings.append(
-                f"{key}: prices stop on {s.index[-1].date()}, {lag} days before the other assets (delisted or no longer "
-                "updated?); the common window ends there"
+                msg("{asset}: prices stop on {date}, {n} days before the other assets (delisted or no longer "
+                    "updated?); the common window ends there", asset=key, date=day(s.index[-1]), n=lag)
             )
     return cleaned, coverage, warnings
 
@@ -146,11 +150,13 @@ def _no_overlap(cleaned: Mapping[str, pd.Series]) -> InputError:
     early = min(lasts, key=lasts.get)
     if firsts[late] > lasts[early]:
         return InputError(
-            f"{early}'s prices end on {lasts[early].date()} but {late}'s start on {firsts[late].date()}: these assets "
-            "never overlap; remove one, or check that the right symbol was chosen"
+            msg("{early}'s prices end on {end} but {late}'s start on {start}: these assets never overlap; remove "
+                "one, or check that the right symbol was chosen", early=early, end=day(lasts[early]), late=late,
+                start=day(firsts[late]))
         )
     return InputError(
-        "the assets have fewer than two common dates (different calendars or sparse data); try weekly or monthly frequency"
+        msg("the assets have fewer than two common dates (different calendars or sparse data); try weekly or monthly "
+            "frequency")
     )
 
 
@@ -203,7 +209,8 @@ def _window_warnings(frame: pd.DataFrame, coverage: Mapping[str, dict], start, e
     tol = _TOLERANCE_DAYS.get(frequency, 4)
     if start is not None and (common_start - pd.Timestamp(start)).days > max(45, tol):
         limiting = [k for k, c in coverage.items() if pd.Timestamp(c["first_date"]) >= common_start - pd.Timedelta(int(tol), unit="D")]
-        out.append(f"common history starts on {common_start.date()} rather than {start}; limited by {', '.join(limiting)}")
+        out.append(msg("common history starts on {date} rather than {start}; limited by {assets}",
+                       date=day(common_start), start=day(start), assets=listing(limiting)))
     return out
 
 
@@ -240,7 +247,7 @@ def estimate_mean(returns: np.ndarray, method: str = "historical", halflife: flo
         return x.mean(axis=0)
     if method == "ewma":
         return _ewma_weights(x.shape[0], halflife) @ x
-    raise InputError(f"mean must be one of {', '.join(MEAN_METHODS)}")
+    raise InputError(msg("{name} must be one of {choices}", name="mean", choices=listing(MEAN_METHODS)))
 
 
 def ewma_covariance(returns: np.ndarray, halflife: float) -> np.ndarray:
@@ -265,7 +272,7 @@ def ledoit_wolf_constant_correlation(returns: np.ndarray) -> tuple[np.ndarray, f
     sample = x.T @ x / t
     var = np.diag(sample).copy()
     if (var <= 0).any():
-        raise InputError("an asset has zero return variance in the window; Ledoit-Wolf shrinkage is undefined")
+        raise InputError(msg("an asset has zero return variance in the window; Ledoit-Wolf shrinkage is undefined"))
     if n == 1:
         return sample, 0.0
     sd = np.sqrt(var)
@@ -315,7 +322,7 @@ def estimate_covariance(
         return ledoit_wolf_constant_correlation(x)
     if method == "ewma":
         return ewma_covariance(x, halflife), None
-    raise InputError(f"covariance must be one of {', '.join(COV_METHODS)}")
+    raise InputError(msg("{name} must be one of {choices}", name="covariance", choices=listing(COV_METHODS)))
 
 
 # --------------------------------------------------------------------------- driver
@@ -326,15 +333,15 @@ def choose_frequency(requested: str, native: Mapping[str, str]) -> tuple[str, st
     slowest = coarsest(native.values())
     if slowest == "annual":
         annual = [k for k, f in native.items() if f == "annual"]
-        raise InputError(f"{', '.join(annual)} {'has' if len(annual) == 1 else 'have'} only annual data; at least quarterly is needed")
+        raise InputError(msg("{assets} {n|has|have} only annual data; at least quarterly is needed",
+                             assets=listing(annual), n=len(annual)))
     if requested == "auto":
         return slowest, None
     if RANK[requested] < RANK[slowest]:
         coarse = [k for k, f in native.items() if f == slowest]
-        return slowest, (
-            f"{', '.join(coarse)} {'has' if len(coarse) == 1 else 'have'} {slowest} data, so returns are measured "
-            f"{slowest} for every asset (requested {requested})"
-        )
+        return slowest, msg("{assets} {n|has|have} {frequency} data, so returns are measured {frequency} for every "
+                            "asset (requested {requested})", assets=listing(coarse), n=len(coarse),
+                            frequency=WORDS[slowest], requested=WORDS[requested])
     return requested, None
 
 
@@ -358,8 +365,9 @@ def estimate_inputs(
         weekend_traders = mixed_calendars(coverage)
         if weekend_traders:
             warnings.append(
-                "mixed trading calendars (" + ", ".join(weekend_traders) + " trade at weekends): daily returns are "
-                "measured between common dates and closing times differ; weekly frequency reduces this bias"
+                msg("mixed trading calendars ({assets} trade at weekends): daily returns are measured between common "
+                    "dates and closing times differ; weekly frequency reduces this bias",
+                    assets=listing(weekend_traders))
             )
     else:
         sampled = join_periods(cleaned, frequency, native)
@@ -370,8 +378,9 @@ def estimate_inputs(
     needed = max(settings.min_observations, n + 1)
     if n_obs < needed:
         raise InputError(
-            f"only {n_obs} {frequency} returns are available on common dates; at least {needed} are needed (widen the "
-            "window, use a finer frequency, lower min_observations, or drop the asset with the shortest history)"
+            msg("only {n} {frequency} returns are available on common dates; at least {needed} are needed (widen the "
+                "window, use a finer frequency, lower min_observations, or drop the asset with the shortest history)",
+                n=n_obs, frequency=WORDS[frequency], needed=needed)
         )
     ppy = float(settings.periods_per_year or periods_per_year(frequency, sampled.index))
     x = returns.to_numpy()
@@ -384,7 +393,8 @@ def estimate_inputs(
     overridden = []
     for key, value in settings.expected_returns.items():
         if key not in assets:
-            raise InputError(f"expected_returns override for unknown asset '{key}'; known: {', '.join(assets)}")
+            raise InputError(msg("expected_returns override for unknown asset '{key}'; known: {assets}", key=key,
+                                 assets=listing(assets)))
         mu[assets.index(key)] = float(value)
         overridden.append(key)
 
@@ -392,32 +402,36 @@ def estimate_inputs(
     still = [a for a, r in zip(assets, riskless_columns(x)) if r]
     if still and len(still) < n:
         warnings.append(
-            f"{', '.join(still)} {'does' if len(still) == 1 else 'do'} not vary from one {frequency} return to the next: "
-            "riskless here, so the frontier starts from it, the maximum Sharpe ratio has no limit while it earns more "
-            "than the risk-free rate, and reference portfolios that divide by risk are skipped"
+            msg("{assets} {n|does|do} not vary from one {frequency} return to the next: riskless here, so the "
+                "frontier starts from it, the maximum Sharpe ratio has no limit while it earns more than the "
+                "risk-free rate, and reference portfolios that divide by risk are skipped", assets=listing(still),
+                n=len(still), frequency=WORDS[frequency])
         )
     if n_obs < 10 * n:
         warnings.append(
-            f"{n_obs} observations for {n} assets: estimates are noisy; consider a longer window or the "
-            "ledoit_wolf covariance estimator"
+            msg("{n} observations for {assets} assets: estimates are noisy; consider a longer window or the "
+                "ledoit_wolf covariance estimator", n=n_obs, assets=n)
         )
     zero_share = (returns == 0).mean()
     for key in assets:
         if zero_share[key] > 0.25:
-            warnings.append(f"{key}: {zero_share[key]:.0%} of returns are exactly zero (stale or illiquid prices?)")
+            warnings.append(msg("{asset}: {share} of returns are exactly zero (stale or illiquid prices?)", asset=key,
+                                share=number(zero_share[key], ".0%")))
     moving = [a for a, r in zip(assets, riskless_columns(x)) if not r]
     for key in moving:
         ac = float(returns[key].autocorr(lag=1)) if n_obs > 3 else float("nan")
         if np.isfinite(ac) and ac > SMOOTHED_AUTOCORR:
             warnings.append(
-                f"{key}: returns are strongly autocorrelated (lag-1 correlation {ac:.2f}), as in smoothed or "
-                "appraisal-based series; its volatility, and so its risk, is understated"
+                msg("{asset}: returns are strongly autocorrelated (lag-1 correlation {correlation}), as in smoothed "
+                    "or appraisal-based series; its volatility, and so its risk, is understated", asset=key,
+                    correlation=number(ac, ".2f"))
             )
     corr = inputs.corr
     for i in range(n):
         for j in range(i + 1, n):
             if corr[i, j] > 0.995:
-                warnings.append(f"{assets[i]} and {assets[j]} are almost perfectly correlated ({corr[i, j]:.4f})")
+                warnings.append(msg("{first} and {second} are almost perfectly correlated ({correlation})",
+                                    first=assets[i], second=assets[j], correlation=number(corr[i, j], ".4f")))
     eig = np.linalg.eigvalsh(cov)
     cond = float(eig[-1] / eig[0]) if eig[0] > 0 else float("inf")
     diagnostics = {

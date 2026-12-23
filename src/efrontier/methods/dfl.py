@@ -28,23 +28,16 @@ import numpy as np
 import pandas as pd
 
 from ..errors import InputError
+from ..i18n import N_, form, msg, number
 from .common import (
-    MarketData,
-    MethodResult,
-    clip_to_bounds,
-    costs_vector,
-    gain_test,
-    growth_frame,
-    metrics,
-    month_ends,
-    schedule,
-    shrunk_covariance,
-    simulate,
+    MarketData, MethodResult, clip_to_bounds, costs_vector, gain_test, growth_frame, metrics, month_ends, schedule,
+    sharpe_text, shrunk_covariance, simulate,
 )
 from .solver import MeanVariance
 
 KEY = "dfl"
-TITLE = "Decision-focused forecasts"
+TITLE = N_("Decision-focused forecasts")
+INTERCEPT, TREND = form("{asset} intercept", True), form("{asset} trend {days}d", True)
 HORIZON = 21
 COV_DAYS = 252
 
@@ -103,8 +96,9 @@ def run(market: MarketData, settings: DFLSettings | None = None, weights: dict |
     warm = max(max(s.lookbacks), COV_DAYS)
     dates = [d for d in month_ends(rets.index) if pos[d] >= warm]
     if len(dates) < s.min_train_months + 6:
-        raise InputError(f"decision-focused forecasts need {warm // 252 + (s.min_train_months + 6) // 12} years or "
-                         f"more of shared prices; these assets share {len(rets) / 252:.1f}")
+        raise InputError(msg("decision-focused forecasts need {years} years or more of shared prices; these assets "
+                             "share {shared}", years=warm // 252 + (s.min_train_months + 6) // 12,
+                             shared=number(len(rets) / 252, ".1f")))
     r = rets.to_numpy(dtype=float)
     xs, ys, covs, hist = [], [], [], []
     for k, d in enumerate(dates):
@@ -119,7 +113,7 @@ def run(market: MarketData, settings: DFLSettings | None = None, weights: dict |
             ys.append(p1 / p0 - 1.0)
     problem = MeanVariance(market.constraints)
     first = s.min_train_months
-    decisions = {"Decision-focused": {}, "Least squares": {}, "Trailing mean": {}, "Equal weight": {}}
+    decisions = {N_("Decision-focused"): {}, N_("Least squares"): {}, N_("Trailing mean"): {}, N_("Equal weight"): {}}
     loss = {"Decision-focused": [], "Least squares": []}
     theta_dfl = theta_ols = None
     ew = clip_to_bounds(np.full(n, 1.0 / n), market.constraints)
@@ -127,7 +121,7 @@ def run(market: MarketData, settings: DFLSettings | None = None, weights: dict |
     for k in range(first, len(dates)):
         if (k - first) % s.refit_months == 0:
             if progress:
-                progress(f"fitting the forecasts on {k} months")
+                progress(msg("fitting the forecasts on {n} months", n=k))
             train = list(range(k))  # months whose next-month return is known by date k
             theta_ols = fit([xs[j] for j in train], [ys[j] for j in train], None, s.ridge)
             theta_dfl = fit([xs[j] for j in train], [ys[j] for j in train], [covs[j] for j in train], s.ridge)
@@ -153,13 +147,14 @@ def run(market: MarketData, settings: DFLSettings | None = None, weights: dict |
     a, b, e = strategies["Decision-focused"], strategies["Least squares"], strategies["Equal weight"]
     diff = (a.get("cagr") or 0.0) - (b.get("cagr") or 0.0)
     headline = {
-        "value": diff, "unit": "points a year", "label": "Growth over least-squares forecasts",
-        "text": f"{diff * 100:+.2f} points a year; Sharpe {a.get('sharpe') or 0:.2f} against {b.get('sharpe') or 0:.2f}",
-        "detail": f"equal weight: Sharpe {e.get('sharpe') or 0:.2f}, {(e.get('cagr') or 0):.1%} a year",
+        "value": diff, "unit": "points a year", "label": msg("Growth over least-squares forecasts"),
+        "text": sharpe_text(a, b),
+        "detail": msg("equal weight: Sharpe {sharpe}, {growth} a year", sharpe=number(e.get("sharpe") or 0, ".2f"),
+                      growth=number(e.get("cagr") or 0, ".1%")),
     }
-    labels = [f"{a_} {f}" for a_ in assets for f in ["intercept", *[f"trend {lb}d" for lb in s.lookbacks]]]
+    labels = [x for a_ in assets for x in (INTERCEPT(asset=a_), *(TREND(asset=a_, days=lb) for lb in s.lookbacks))]
     coef = pd.DataFrame({"coefficient": labels, "decision_focused": theta_dfl, "least_squares": theta_ols})
     return MethodResult(
         KEY, TITLE, tuple(assets), dict(market.names), start.date(), rets.index[-1].date(), asdict(s), strategies,
         growth_frame(nets), headline, gain, tables={"coefficients": coef},
-        notes=[*market.notes, "Every policy pays the same trading costs."], rf_source=market.rf_source)
+        notes=[*market.notes, msg("Every policy pays the same trading costs.")], rf_source=market.rf_source)

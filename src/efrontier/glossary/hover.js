@@ -12,11 +12,15 @@ function efrontierHover(data, host) {
   const pages = new Map(Object.entries(data.pages).map(([p, m]) => [p, new Map(Object.entries(m))]));
   const patterns = data.patterns.map(([rx, key, page]) => [new RegExp(rx), key, page]);
   const escaped = [...terms.keys()].sort((a, b) => b.length - a.length).map(t => t.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"));
-  const termRx = new RegExp("(?<![\\p{L}\\p{N}_])(?:" + escaped.join("|") + ")(?:s|es)?(?![\\p{L}\\p{N}_])", "giu");
+  const termRx = new RegExp(data.edges[0] + "(" + (escaped.join("|") || "(?!)") + ")" + data.edges[1], "giu");
 
   // ------------------------------------------------------------------ looking phrases up
+  const MARKS = /[\u200e\u200f\u2066-\u2069]/g, WESTERN = Object.fromEntries([..."۰۱۲۳۴۵۶۷۸۹٫٬٪"].map((c, i) => [c, "0123456789.,%"[i]]));
   const page = () => { if (data.page) return data.page; const p = location.pathname.split("/").filter(Boolean).pop() || ""; return p && p !== "+" ? p : "frontier"; };
-  const norm = t => { const s = t.replace(/\s+/g, " ").trim(); return (s.replace(/^[\s■▶❚●○:.]+|[\s:.]+$/g, "") || s).toLowerCase(); };
+  const norm = t => {
+    const s = t.replace(MARKS, "").replace(/[۰-۹٫٬٪]/g, c => WESTERN[c]).replace(/\s+/g, " ").trim();
+    return (s.replace(/^[\s■▶❚●○:.：。]+|[\s:.：。]+$/g, "") || s).toLowerCase();
+  };
   const known = (p, here) => {
     const exact = (pages.get(here) && pages.get(here).get(p)) || labels.get(p);
     if (exact) return exact;
@@ -26,10 +30,9 @@ function efrontierHover(data, host) {
   const lookup = (text, here = page()) => {
     const p = norm(text);
     if (!p || p.length > 180) return null;
-    return known(p, here) || known(p.replace(/ \([^()]*\)$/, ""), here) || known(p.replace(/ [-+−]?[\d.,]+ ?%?$/, ""), here) || known(p.split(/ [=≈] /)[0], here);
+    return known(p, here) || known(p.replace(/ \([^()]*\)$|（[^（）]*）$/, ""), here) || known(p.replace(/ [-+−]?[\d.,]+ ?%?$/, ""), here) || known(p.split(/ [=≈] /)[0], here);
   };
-  const termOf = word => { const w = word.toLowerCase(); return [w, w.replace(/s$/, ""), w.replace(/es$/, "")].find(t => terms.has(t)); };
-  const termsIn = text => [...text.matchAll(termRx)].map(m => [m.index, m[0], termOf(m[0])]).filter(m => m[2]).map(([at, word, t]) => [at, word, terms.get(t), quiet.has(t)]);
+  const termsIn = text => [...text.matchAll(termRx)].map(m => [m.index, m[0], terms.get(m[1].toLowerCase()), quiet.has(m[1].toLowerCase())]);
 
   // ------------------------------------------------------------------ what is under the pointer
   const NATIVE = ".stTooltipHoverTarget, [data-testid=stTooltipIcon], .stTooltipContent, [data-testid=stTooltipContent]";
@@ -115,6 +118,11 @@ function efrontierHover(data, host) {
     const canvas = tableUnder(el);
     if (canvas) return inTable(canvas, x, y);
     if (el.closest("[aria-haspopup][aria-expanded=true]")) return null;  // its menu is open, and a card would cover it
+    const head = el.closest("[data-entry]");  // the heading of a table that says itself which entry explains it
+    if (head) {
+      const rect = data.entries[head.dataset.entry] && rectAt(textNodes(head), x, y);
+      return rect && { key: head.dataset.entry, rect, side: "above", note: head.dataset.note };
+    }
     const control = el.closest(CONTROL);  // answers as a whole, with its icon and its edges
     const whole = control && lookup(textNodes(control).map(n => n.textContent).join(" "));
     if (whole) return { key: whole, rect: control.getBoundingClientRect(), side: sideOf(control) };
@@ -145,12 +153,14 @@ function efrontierHover(data, host) {
     .efrontier-card { position: fixed; z-index: 2147483000; box-sizing: border-box; width: min(29rem, calc(100vw - 16px));
       max-height: min(23rem, calc(100vh - 16px)); overflow: auto; padding: .75rem .95rem .8rem; border-radius: .6rem;
       border: 1px solid var(--l); background: var(--b); color: var(--i); box-shadow: 0 6px 24px rgb(0 0 0 / .18);
-      font: 400 .875rem/1.5 "Source Sans", "Source Sans Pro", system-ui, sans-serif; text-align: left; }
+      font: 400 .875rem/1.5 "Source Sans", "Source Sans Pro", ${data.font || "system-ui, sans-serif"}; text-align: start; }
     .efrontier-card[hidden] { display: none; }
     .efrontier-card p { margin: .45rem 0 0; font-size: inherit; line-height: inherit; color: inherit; max-width: none; }
     .efrontier-card .efrontier-title { font-weight: 650; }
+    :root:not([lang|=en]) .efrontier-card em { font-style: normal; font-weight: 600; }
+    :root:not([lang|=en]) .efrontier-card .efrontier-note em { font-weight: inherit; opacity: .8; }
     .efrontier-card a { color: var(--a); text-decoration: underline; }
-    .efrontier-card code { font-size: .92em; background: none; color: inherit; padding: 0; }
+    .efrontier-card code { font-size: .92em; background: none; color: inherit; padding: 0; direction: ltr; unicode-bidi: isolate; }
     @media (prefers-reduced-motion: no-preference) { .efrontier-card { animation: efrontier-in .12s ease-out; } }
     @keyframes efrontier-in { from { opacity: 0; } }
     ::highlight(efrontier-term) { text-decoration: underline dotted 1px; }
@@ -160,6 +170,7 @@ function efrontierHover(data, host) {
   const card = doc.createElement("div");
   card.className = "efrontier-card";
   card.setAttribute("role", "tooltip");
+  card.dir = data.rtl ? "rtl" : "ltr";
   card.hidden = true;
   doc.body.append(card);
 
@@ -182,6 +193,8 @@ function efrontierHover(data, host) {
       const [title, html, sources] = data.entries[found.key];
       card.innerHTML = `<div class="efrontier-title"></div>${html}` + (sources.length ? '<p class="efrontier-sources"></p>' : "");
       card.firstChild.textContent = title;
+      if (found.note) card.firstChild.after(Object.assign(doc.createElement("p"), { className: "efrontier-note", innerHTML: "<em></em>" }));
+      if (found.note) card.children[1].firstChild.textContent = found.note;
       sources.forEach(([text, url], i) => {
         const a = Object.assign(doc.createElement("a"), { textContent: text, href: url, target: "_blank", rel: "noopener" });
         card.lastChild.append(...(i ? [" · ", a] : [a]));
@@ -192,9 +205,10 @@ function efrontierHover(data, host) {
     card.scrollTop = 0;
     card.style.left = card.style.top = "0px";
     const c = card.getBoundingClientRect(), r = found.rect, W = doc.documentElement.clientWidth, H = window.innerHeight;
-    const right = r.right + 10 + c.width <= W - 8 ? r.right + 10 : r.left - 10 - c.width;
+    const after = r.right + 10, before = r.left - 10 - c.width;  // beside: on the side where a line of text ends
+    const right = data.rtl ? (before >= 8 ? before : after + c.width <= W - 8 ? after : -1) : after + c.width <= W - 8 ? after : before;
     const above = r.top - 6 - c.height, below = r.bottom + 6, fits = y => y >= 8 && y + c.height <= H - 8;
-    let x = r.left, y = r.top > H - r.bottom ? above : below;  // where there is more room, if it fits nowhere
+    let x = data.rtl ? r.right - c.width : r.left, y = r.top > H - r.bottom ? above : below;  // where there is more room, if it fits nowhere
     if (found.side === "right" && right >= 8) { x = right; y = r.top - 6; }
     else for (const place of found.side === "below" ? [above, below] : [below, above]) if (fits(place)) y = place;
     card.style.left = Math.max(8, Math.min(x, W - 8 - c.width)) + "px";
@@ -281,7 +295,9 @@ function efrontierHover(data, host) {
         for (const [from, word, key, common] of termsIn(n.textContent)) {
           if (common || seen.has(key)) continue;
           seen.add(key);
-          ranges.push(new StaticRange({ startContainer: n, startOffset: from, endContainer: n, endOffset: from + word.length }));
+          // a mark that steers the direction stays with the letter after it, or the browser draws that letter wrongly
+          const start = n.textContent.slice(0, from).replace(/[\u200e\u200f]+$/, "").length;
+          ranges.push(new StaticRange({ startContainer: n, startOffset: start, endContainer: n, endOffset: from + word.length }));
         }
       }
     }

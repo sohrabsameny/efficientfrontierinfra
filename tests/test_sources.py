@@ -317,7 +317,7 @@ def test_riskless_columns_get_exact_zeros_and_shrinkage_skips_them():
         alone, shrink_alone = estimate_covariance(x[:, :3], method, 50)
         assert np.allclose(cov[:3, :3], alone) and shrinkage == shrink_alone
     inputs = MarketInputs(("A", "B", "C", "CASH"), [0.08, 0.05, 0.06, 0.04], cov)
-    assert inputs.riskless.tolist() == [False, False, False, True] and inputs.riskless_names() == "CASH has"
+    assert inputs.riskless.tolist() == [False, False, False, True] and inputs.riskless_names() == {"assets": "CASH", "n": 1}
     assert np.isfinite(inputs.corr).all()
 
 

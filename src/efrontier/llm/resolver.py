@@ -16,10 +16,11 @@ from typing import Any, Mapping
 
 from pydantic import ValidationError
 
-from ..assets import ASSET_CLASSES, CATEGORIES, AssetRegistry, AssetSpec
+from ..assets import ASSET_CLASSES, CATEGORIES, TYPE_LABELS, AssetRegistry, AssetSpec
 from ..data.base import DataSource, PriceSeries, utc_today
 from ..data.cache import PriceCache
 from ..errors import EfrontierError, ResolutionError
+from ..i18n import Name, day, language, listing, msg, number
 from .providers import AssistantTurn, LLMProvider, ToolCall, ToolResult, ToolSpec
 
 AGENT_PROVIDERS = ("yahoo", "binance", "coingecko")
@@ -165,7 +166,30 @@ class Resolution:
             "usage": self.usage,
         }
 
+    def rows(self) -> list[tuple[str, str]]:
+        """What the proposal says, as labels and values for the web app."""
+        p, spec = self.probe, self.spec
+        out = [
+            (msg("Asset"), msg("{key}: {name}", key=spec.key, name=spec.name)),
+            (msg("Source"), msg("{source} ({details})", source=spec.source_ref, details=listing(
+                [Name(TYPE_LABELS[spec.asset_class]), spec.currency or msg("currency unknown")]))),
+            (msg("History"), msg("{start} to {end}, {n} daily closes, last close {price}", start=day(p["first_date"]),
+                                 end=day(p["last_date"]), n=number(p["observations"], ","),
+                                 price=number(p["last_close"], ",g"))
+             if p.get("first_date") else msg("no prices")),
+            (msg("Confidence"), msg("{confidence} (self-reported by {model})",
+                                    confidence=number(self.confidence, ".2f"),
+                                    model=f"{self.llm_provider}/{self.llm_model}")),
+            (msg("Rationale"), self.rationale),
+        ]
+        out += [(msg("Caveat"), c) for c in self.caveats]
+        for a in self.alternatives:
+            named = msg("{source} {name}", source=f"{a.get('provider')}:{a.get('symbol')}", name=a.get("name") or "")
+            out.append((msg("Alternative"), listing([named, a["reason"]], ": ") if a.get("reason") else named))
+        return out
+
     def describe(self) -> str:
+        """The proposal in English, for the command line."""
         p = self.probe
         lines = [
             f"'{self.query}' -> {self.spec.key}: {self.spec.name}",
@@ -195,7 +219,7 @@ class AssetResolver:
         self.llm = llm
         self.sources = {k: v for k, v in sources.items() if k in AGENT_PROVIDERS}
         if not self.sources:
-            raise ResolutionError("the resolver needs at least one of the yahoo, binance or coingecko sources")
+            raise ResolutionError(msg("the resolver needs at least one of the yahoo, binance or coingecko sources"))
         self.cache = cache
         self.registry = registry
         self.max_turns = max_turns
@@ -271,9 +295,11 @@ class AssetResolver:
             )
         last = summary.get("last_date")
         if last and (utc_today() - datetime.fromisoformat(last).date()).days > STALE_DAYS:
-            caveats.append(f"price history ends on {last}; the instrument may be delisted or inactive")
+            caveats.append(msg("price history ends on {date}; the instrument may be delisted or inactive",
+                               date=day(last)))
         if series.currency and spec.currency and series.currency.upper() != spec.currency.upper():
-            caveats.append(f"source reports currency {series.currency}, not {spec.currency}; the source value is used")
+            caveats.append(msg("source reports currency {reported}, not {currency}; the source value is used",
+                               reported=series.currency, currency=spec.currency))
         spec = spec.model_copy(update={"currency": series.currency or spec.currency})
         if query.strip().lower() not in {spec.key.lower(), *(a.lower() for a in spec.aliases)}:
             spec = spec.model_copy(update={"aliases": [*spec.aliases, query.strip()]})
@@ -284,13 +310,15 @@ class AssetResolver:
     def resolve(self, query: str, key_hint: str | None = None, context: str | None = None) -> Resolution:
         query = query.strip()
         if not query:
-            raise ResolutionError("empty asset query")
+            raise ResolutionError(msg("empty asset query"))
         session = self.llm.start(SYSTEM_PROMPT, TOOLS)
         lines = [f'Asset to add: "{query}"', f"Today's date: {utc_today().isoformat()}."]
         if key_hint:
             lines.append(f"Use the key '{key_hint}' unless it is invalid.")
         if context:
             lines.append(context)
+        if language().code != "en":  # the visitor reads these texts; keys, names and symbols stay as the markets use them
+            lines.append(f"Write the rationale, the caveats and the reasons of alternatives in {language().english}.")
         lines.append("Identify the instrument, verify it with probe_price_history, then call submit_asset.")
         turn: AssistantTurn = session.send_user("\n".join(lines))
         trace: list[dict] = []
@@ -298,8 +326,8 @@ class AssetResolver:
         for _ in range(self.max_turns):
             if not turn.tool_calls:
                 if nudged:
-                    reason = turn.text.strip() or "the model did not submit an asset"
-                    raise ResolutionError(f"could not resolve '{query}': {reason[:800]}")
+                    raise ResolutionError(msg("could not resolve '{query}': {reason}", query=query,
+                                              reason=turn.text.strip()[:800] or msg("the model did not submit an asset")))
                 nudged = True
                 turn = session.send_user(
                     "Please call submit_asset with your final answer now. If no source covers this asset, "
@@ -320,7 +348,7 @@ class AssetResolver:
                 accepted.spec = accepted.spec.model_copy(update={"resolution": _audit(accepted)})
                 return accepted
             turn = session.send_tool_results(results)
-        raise ResolutionError(f"could not resolve '{query}' within {self.max_turns} model turns")
+        raise ResolutionError(msg("could not resolve '{query}' within {n} model turns", query=query, n=self.max_turns))
 
     def _run_tool(self, call: ToolCall, query: str, key_hint: str | None):
         entry: dict = {"tool": call.name, "arguments": call.arguments}

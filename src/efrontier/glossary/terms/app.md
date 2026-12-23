@@ -50,6 +50,16 @@ When this is on, resting the pointer on a phrase for half a second opens a card 
 
 Turn it off if you know the terms and the cards get in your way. The question marks next to the settings keep working, and the glossary stays available under Help.
 
+## Language
+id: language
+wiki: Internationalization and localization
+labels: Language · اللغة · 语言 · زبان | Language | English | العربية | 简体中文 | فارسی
+terms: -
+
+The language of the whole app: its pages, charts, messages, reports, guide and these explanations. You can choose English, Arabic, Simplified Chinese or Persian. For Arabic and Persian the page turns round, because they are written from right to left; the axes of the charts still run from left to right, as they do in technical work in all four languages.
+
+Your choice is remembered in this browser only. Tickers, currency codes, the names of funds and papers, and a few short forms that professionals use everywhere, such as DSR, stay in English. Files for other programs (CSV, JSON and YAML) are the same in every language, so that a file saved in one opens in another.
+
 ## Compute frontier
 id: compute_frontier
 wiki: Portfolio optimization

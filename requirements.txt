@@ -6,7 +6,10 @@ pandas>=2.1,<3
 scipy>=1.11,<2
 cvxpy>=1.5,<2
 clarabel>=0.9
-matplotlib>=3.8,<4
+matplotlib>=3.11,<4; python_version >= "3.11"   # shapes Arabic and Persian itself
+matplotlib>=3.8,<3.11; python_version < "3.11"
+arabic-reshaper>=3.0,<4; python_version < "3.11"
+python-bidi>=0.4.2,<1; python_version < "3.11"
 plotly>=5.24,<8
 pyyaml>=6.0,<7
 pydantic>=2.6,<3

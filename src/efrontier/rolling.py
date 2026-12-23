@@ -34,6 +34,7 @@ from .dsr import DSRSettings
 from .dsr import compute as compute_dsr
 from .errors import EfrontierError, InputError
 from .estimation import EstimationSettings, estimate_inputs
+from .i18n import Text, day, listing, msg, number, reason
 from .model import Constraints, GroupConstraint
 from .optimize import compute_frontier
 
@@ -61,9 +62,10 @@ def _back(d: date, years: float) -> date:
 def window_bounds(end: date, years: float = 2.0, step: float = 1.0, depth: float = 25.0) -> list[tuple[date, date]]:
     """(start, end) of each window, oldest first; the oldest starts ``depth`` years before ``end``."""
     if years <= 0 or step <= 0:
-        raise InputError("the window length and the step must be positive")
+        raise InputError(msg("the window length and the step must be positive"))
     if depth < years:
-        raise InputError(f"the span ({depth:g} years) must be at least one window ({years:g} years) long")
+        raise InputError(msg("the span ({depth} years) must be at least one window ({years} years) long",
+                             depth=number(depth, "g"), years=number(years, "g")))
     earliest = _back(end, depth)
     out: list[tuple[date, date]] = []
     k = 0
@@ -75,23 +77,29 @@ def window_bounds(end: date, years: float = 2.0, step: float = 1.0, depth: float
         out.append((w_start, w_end))
         k += 1
         if k > MAX_WINDOWS:
-            raise InputError(f"more than {MAX_WINDOWS} windows; use a longer step or a shorter span")
+            raise InputError(msg("more than {n} windows; use a longer step or a shorter span", n=MAX_WINDOWS))
     return out[::-1]
 
 
-def window_label(start: date, end: date, monthly: bool = False) -> str:
+def window_label(start: date, end: date, monthly: bool = False) -> Text:
     """"2024-2026", or "Jun 2026-Dec 2026" with ``monthly`` (and whenever both ends fall in one year)."""
     if monthly or start.year == end.year:
-        return f"{start:%b %Y}-{end:%b %Y}"
-    return f"{start.year}-{end.year}"
+        return msg("{start}-{end}", start=day(start, "%b %Y"), end=day(end, "%b %Y"))
+    return msg("{start}-{end}", start=number(start.year), end=number(end.year))
 
 
-def years_text(years: float) -> str:
-    """A window length or step in words: "6 months", "1 year", "2 years", "1.5 years"."""
+def whole_months(years: float) -> int | None:
+    """The number of months in a length under a year, when it is a whole number."""
     months = years * 12
-    if years < 1 and abs(months - round(months)) < 1e-9:
-        return f"{round(months)} month{'s' if round(months) != 1 else ''}"
-    return f"{years:g} year{'s' if years != 1 else ''}"
+    return round(months) if years < 1 and abs(months - round(months)) < 1e-9 else None
+
+
+def years_text(years: float) -> Text:
+    """A window length or step in words: "6 months", "1 year", "2 years", "1.5 years"."""
+    months = whole_months(years)
+    if months is not None:
+        return msg("{n} {n|month|months}", n=number(months))
+    return msg("{n} {n|year|years}", n=number(years, "g"))
 
 
 @dataclass
@@ -132,7 +140,7 @@ class WindowResult:
     monthly: bool = False  # label with months ("Jun 2026-Dec 2026")
 
     @property
-    def label(self) -> str:
+    def label(self) -> Text:
         return window_label(self.start, self.end, self.monthly)
 
     @property
@@ -209,7 +217,7 @@ class RollingResult:
             row.update({
                 "dsr": w.dsr, "passes": w.passes, "sharpe": w.sharpe, "sr0": w.sr0, "risk_free_rate": w.rf,
                 "expected_return": w.expected_return, "volatility": w.volatility, "change": t,
-                "observations": w.observations, "not_listed": ", ".join(w.missing) or "", "error": w.error or "",
+                "observations": w.observations, "not_listed": ", ".join(w.missing), "error": w.error or "",
             })
             rows.append(row)
         return pd.DataFrame(rows)
@@ -217,14 +225,15 @@ class RollingResult:
     def summary(self) -> str:
         done = self.computed
         if not done:
-            return "no window could be computed"
-        passed = sum(1 for w in done if w.passes)
+            return msg("no window could be computed")
         turns = [t for t in self.turnover() if t is not None]
-        text = (f"{len(done)} of {len(self.windows)} windows computed; the maximum-DSR portfolio passes at "
-                f"{self.confidence:.0%} confidence in {passed}")
+        parts = [msg("{done} of {n} windows computed", done=len(done), n=len(self.windows)),
+                 msg("the maximum-DSR portfolio passes at {confidence} confidence in {passed}",
+                     confidence=number(self.confidence, ".0%"), passed=sum(1 for w in done if w.passes))]
         if turns:
-            text += f"; on average {np.mean(turns):.0%} of the portfolio changes from one window to the next"
-        return text
+            parts.append(msg("on average {share} of the portfolio changes from one window to the next",
+                             share=number(np.mean(turns), ".0%")))
+        return listing(parts, "; ")
 
     def to_dict(self) -> dict:
         s = self.settings
@@ -270,14 +279,14 @@ def _eligible(series: pd.Series, start: date, end: date) -> str | None:
     """
     s = series.dropna()
     if s.empty:
-        return "no prices"
+        return msg("no prices")
     first, last = s.index[0].date(), s.index[-1].date()
     grace = min(GRACE_DAYS, max(5, round((end - start).days / 20)))
     if first > start + timedelta(days=grace):
-        return f"its prices start on {first.isoformat()}"
+        return msg("its prices start on {date}", date=day(first))
     middle = start + (end - start) / 2
     if last < middle:
-        return f"its prices end on {last.isoformat()}"
+        return msg("its prices end on {date}", date=day(last))
     return None
 
 
@@ -291,7 +300,7 @@ def _constraints(config: RunConfig, keys: Sequence[str], key_of: Callable[[str],
         if all(m in keys for m in members):
             groups.append(GroupConstraint(g.name, members, g.min, g.max))
         else:
-            notes.append(f"group '{g.name}' left out: not all its assets are listed in this window")
+            notes.append(msg("group '{group}' left out: not all its assets are listed in this window", group=g.name))
     bounds = {k: v for k, v in ((key_of(name), b) for name, b in c.bounds.items()) if k in keys}
     return (Constraints.build(list(keys), short_selling=c.short_selling, default_bounds=c.default_bounds,
                               bounds=bounds, groups=groups), notes)
@@ -301,23 +310,30 @@ def _tbill_rates(workspace, windows: Sequence[tuple[date, date]], fixed: float,
                  monthly: bool = False, base: str | None = "USD") -> tuple[list[float], str, list[str]]:
     """Each window's average short-term rate in the base currency (the 3-month T-bill for US dollars), or
     the fixed rate everywhere when there is none."""
-    what = "3-month T-bill" if (base or "USD") == "USD" else f"short-term {base}"
+    dollars = (base or "USD") == "USD"
+    fixed_rate = number(fixed, ".2%")
     first, last = windows[0][0], windows[-1][1]
     try:
         bills, label = cash_rates(workspace, base, first - timedelta(days=10), last)
     except EfrontierError as exc:
-        return ([fixed] * len(windows), f"fixed {fixed:.2%}",
-                [f"the {what} rate could not be fetched ({exc}); every window uses the fixed risk-free "
-                 f"rate of {fixed:.2%}"])
+        note = (msg("the 3-month T-bill rate could not be fetched ({reason}); every window uses the fixed risk-free "
+                    "rate of {rate}", reason=reason(exc), rate=fixed_rate) if dollars else
+                msg("the short-term {currency} rate could not be fetched ({reason}); every window uses the fixed "
+                    "risk-free rate of {rate}", currency=base, reason=reason(exc), rate=fixed_rate))
+        return [fixed] * len(windows), msg("fixed {rate}", rate=fixed_rate), [note]
     rates, notes = [], []
     for start, end in windows:
         inside = bills[(bills.index >= pd.Timestamp(start)) & (bills.index <= pd.Timestamp(end))]
         if inside.empty:
             rates.append(fixed)
-            notes.append(f"no {what} rate for {window_label(start, end, monthly)}; the fixed {fixed:.2%} is used there")
+            window = window_label(start, end, monthly)
+            notes.append(msg("no 3-month T-bill rate for {window}; the fixed {rate} is used there", window=window,
+                             rate=fixed_rate) if dollars else
+                         msg("no short-term {currency} rate for {window}; the fixed {rate} is used there",
+                             currency=base, window=window, rate=fixed_rate))
         else:
             rates.append(float(inside.mean()))
-    return rates, f"{label}, averaged over each window", notes
+    return rates, msg("{rate}, averaged over each window", rate=label), notes
 
 
 def rolling_dsr(
@@ -338,12 +354,12 @@ def rolling_dsr(
 
     settings = settings or RollingSettings()
     if config.moments is not None:
-        raise InputError("through-time windows need price history; direct inputs have none")
+        raise InputError(msg("through-time windows need price history; direct inputs have none"))
     end = end or config.period.window()[1]
     bounds = window_bounds(end, settings.years, settings.step, settings.depth)
     assets = resolve_assets(config.assets, workspace)
     if len(assets) < 2:
-        raise InputError("choose at least two assets")
+        raise InputError(msg("choose at least two assets"))
     keys = tuple(a.spec.key for a in assets)
     key_of = _name_map(assets, keys)
     for name in [m for g in config.constraints.groups for m in g.assets] + list(config.constraints.bounds):
@@ -355,7 +371,7 @@ def rolling_dsr(
         rates, rf_source, warnings = _tbill_rates(workspace, bounds, fixed, settings.monthly_labels,
                                                   config.data.base_currency)
     else:
-        rates, rf_source, warnings = [fixed] * len(bounds), f"fixed {fixed:.2%}", []
+        rates, rf_source, warnings = [fixed] * len(bounds), msg("fixed {rate}", rate=number(fixed, ".2%")), []
     e = config.estimation
     est = EstimationSettings(frequency=e.frequency, mean=e.mean, covariance=e.covariance, halflife=e.halflife,
                              periods_per_year=e.periods_per_year, min_observations=e.min_observations)
@@ -371,7 +387,7 @@ def rolling_dsr(
         w = WindowResult(start, stop, listed, missing, {k: 0.0 for k in keys}, rf, monthly=settings.monthly_labels)
         windows.append(w)
         if len(listed) < 2:
-            w.error = "fewer than two of the assets have prices over this window"
+            w.error = msg("fewer than two of the assets have prices over this window")
             continue
         try:
             estimation = estimate_inputs({k: prices[k] for k in listed}, est, start=start, end=stop)
@@ -382,7 +398,7 @@ def rolling_dsr(
             result = compute_dsr(estimation.returns, estimation.inputs, frontier, estimation.periods_per_year, rf,
                                  dsr_settings)
         except EfrontierError as exc:
-            w.error = str(exc)
+            w.error = reason(exc)
             continue
         best, stats = result.best, result.stats
         w.weights.update({k: float(x) for k, x in zip(estimation.inputs.assets, best.weights)})
@@ -395,6 +411,6 @@ def rolling_dsr(
         w.frequency = estimation.diagnostics.get("frequency")
         w.notes = [*notes, *estimation.warnings, *result.notes]
     if progress is not None:
-        progress(len(bounds), len(bounds), "done")
+        progress(len(bounds), len(bounds), msg("done"))
     return RollingResult(keys, {k: names.get(k, k) for k in keys}, settings, dsr_settings.confidence, windows,
                          rf_source, warnings, config.data.base_currency)

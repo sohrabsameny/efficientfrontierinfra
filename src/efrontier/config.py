@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from .data.base import utc_today
 from .errors import InputError
+from .i18n import listing, msg, reason
 
 
 class _Strict(BaseModel):
@@ -30,7 +31,7 @@ class PeriodConfig(_Strict):
         end = self.end or utc_today()
         start = self.start or (end - timedelta(days=round(self.lookback_years * 365.25)))
         if start >= end:
-            raise InputError(f"period start {start} must be before end {end}")
+            raise InputError(msg("period start {start} must be before end {end}", start=start, end=end))
         return start, end
 
 
@@ -161,7 +162,7 @@ class LLMConfig(_Strict):
     @classmethod
     def _no_keys(cls, data):
         if isinstance(data, dict) and any(k in data for k in ("api_key", "key", "token")):
-            raise ValueError("do not put API keys in a config file; set api_key_env or an environment variable")
+            raise ValueError(msg("do not put API keys in a config file; set api_key_env or an environment variable"))
         return data
 
 
@@ -185,13 +186,13 @@ class MomentsConfig(_Strict):
     def _shape(self):
         n = len(self.assets)
         if len(self.expected_returns) != n:
-            raise ValueError("expected_returns must have one value per asset")
+            raise ValueError(msg("expected_returns must have one value per asset"))
         if self.covariance is None and self.volatilities is None:
-            raise ValueError("give either covariance, or volatilities (with an optional correlation matrix)")
+            raise ValueError(msg("give either covariance, or volatilities (with an optional correlation matrix)"))
         if self.covariance is not None and (self.volatilities is not None or self.correlation is not None):
-            raise ValueError("give covariance, or volatilities with correlation, not both")
+            raise ValueError(msg("give covariance, or volatilities with correlation, not both"))
         if self.volatilities is not None and len(self.volatilities) != n:
-            raise ValueError("volatilities must have one value per asset")
+            raise ValueError(msg("volatilities must have one value per asset"))
         return self
 
 
@@ -218,9 +219,9 @@ class RunConfig(_Strict):
     @model_validator(mode="after")
     def _one_input_mode(self):
         if bool(self.assets) == bool(self.moments):
-            raise ValueError("give either 'assets' (price histories) or 'moments' (direct inputs), not both")
+            raise ValueError(msg("give either 'assets' (price histories) or 'moments' (direct inputs), not both"))
         if self.assets and len(self.assets) < 2:
-            raise ValueError("a frontier needs at least two assets")
+            raise ValueError(msg("a frontier needs at least two assets"))
         return self
 
 
@@ -228,11 +229,11 @@ def load_config(path: str | Path) -> tuple[RunConfig, Path]:
     """Load a YAML or JSON config; returns the config and the folder it lives in."""
     p = Path(path).expanduser()
     if not p.exists():
-        raise InputError(f"config file not found: {p}")
+        raise InputError(msg("config file not found: {path}", path=p))
     try:
         raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
-        raise InputError(f"cannot parse {p}: {exc}") from exc
+        raise InputError(msg("cannot parse {path}: {reason}", path=p, reason=reason(exc))) from exc
     return parse_config(raw), p.resolve().parent
 
 
@@ -243,5 +244,7 @@ def parse_config(raw: dict) -> RunConfig:
         lines = []
         for err in exc.errors():
             loc = ".".join(str(x) for x in err.get("loc", ()))
-            lines.append(f"  {loc or '(root)'}: {err.get('msg')}")
-        raise InputError("invalid configuration:\n" + "\n".join(lines)) from None
+            ours = (err.get("ctx") or {}).get("error")  # raised here, not by pydantic
+            why = msg("Value error, {reason}", reason=reason(ours)) if isinstance(ours, ValueError) else err.get("msg")
+            lines.append(msg("  {place}: {reason}", place=loc or "(root)", reason=why))
+        raise InputError(msg("invalid configuration:\n{problems}", problems=listing(lines, "\n"))) from None

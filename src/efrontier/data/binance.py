@@ -15,6 +15,7 @@ from datetime import date, datetime, timedelta, timezone
 import pandas as pd
 
 from ..errors import DataUnavailableError
+from ..i18n import msg
 from .base import DataSource, PriceSeries, require_data
 from .http import HTTPStatusError, get_json, make_session
 
@@ -59,7 +60,7 @@ class BinanceSource(DataSource):
         data = self._get("/api/v3/exchangeInfo", {"symbol": symbol}, f"binance exchangeInfo for '{symbol}'")
         symbols = data.get("symbols") if isinstance(data, dict) else None
         if not symbols:
-            raise DataUnavailableError(f"binance does not list the pair '{symbol}'")
+            raise DataUnavailableError(msg("binance does not list the pair '{symbol}'", symbol=symbol))
         return symbols[0]
 
     def fetch(self, symbol: str, start: date | None = None, end: date | None = None) -> PriceSeries:
@@ -86,7 +87,7 @@ class BinanceSource(DataSource):
         now_ms = time.time() * 1000
         rows = [r for r in rows if float(r[6]) < now_ms]  # completed candles only
         if not rows:
-            raise DataUnavailableError(f"binance returned no completed daily candles for '{sym}'")
+            raise DataUnavailableError(msg("binance returned no completed daily candles for '{symbol}'", symbol=sym))
         index = pd.to_datetime([int(r[0]) for r in rows], unit="ms")
         closes = pd.Series([float(r[4]) for r in rows], index=index)
         meta = {

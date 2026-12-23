@@ -14,6 +14,7 @@ from pathlib import Path
 import pandas as pd
 
 from ..errors import DataUnavailableError
+from ..i18n import listing, msg
 from .base import DataSource, PriceSeries, require_data
 
 DATE_COLUMNS = ("date", "Date", "DATE", "timestamp", "Timestamp", "time", "Time")
@@ -37,10 +38,10 @@ class CSVSource(DataSource):
     def fetch(self, symbol: str, start: date | None = None, end: date | None = None) -> PriceSeries:
         path, column = self.resolve(symbol)
         if not path.exists():
-            raise DataUnavailableError(f"csv file not found: {path}")
+            raise DataUnavailableError(msg("csv file not found: {path}", path=path))
         frame = pd.read_csv(path)
         if frame.empty:
-            raise DataUnavailableError(f"csv file is empty: {path}")
+            raise DataUnavailableError(msg("csv file is empty: {path}", path=path))
         date_col = next((c for c in DATE_COLUMNS if c in frame.columns), frame.columns[0])
         if column is None:
             column = next((c for c in PRICE_COLUMNS if c in frame.columns), None)
@@ -48,12 +49,12 @@ class CSVSource(DataSource):
                 numeric = [c for c in frame.columns if c != date_col and pd.api.types.is_numeric_dtype(frame[c])]
                 if len(numeric) != 1:
                     raise DataUnavailableError(
-                        f"{path.name}: cannot tell which column holds prices; use '{path.name}#<column>' "
-                        f"(numeric columns: {', '.join(map(str, numeric)) or 'none'})"
+                        msg("{name}: cannot tell which column holds prices; use '{name}#<column>' (numeric columns: "
+                            "{numeric})", name=path.name, numeric=listing(numeric) if numeric else msg("none"))
                     )
                 column = numeric[0]
         if column not in frame.columns:
-            raise DataUnavailableError(f"{path.name}: no column named '{column}'")
+            raise DataUnavailableError(msg("{name}: no column named '{column}'", name=path.name, column=column))
         index = pd.to_datetime(frame[date_col], utc=False, errors="coerce")
         series = pd.Series(pd.to_numeric(frame[column], errors="coerce").to_numpy(), index=index)
         series = series[series.index.notna()]

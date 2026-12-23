@@ -28,10 +28,11 @@ import pandas as pd
 from scipy.optimize import brentq
 
 from ..errors import InputError
-from .common import MarketData, MethodResult, costs_vector
+from ..i18n import N_, msg, number
+from .common import MarketData, MethodResult, costs_vector, points
 
 KEY = "taxloss"
-TITLE = "Tax-loss harvesting"
+TITLE = N_("Tax-loss harvesting")
 
 
 @dataclass
@@ -93,10 +94,10 @@ def run(market: MarketData, settings: TaxSettings | None = None, weights: dict |
     assets = list(market.prices.columns)
     month = market.prices.groupby(market.prices.index.to_period("M")).tail(1)
     if len(month) < 13:
-        raise InputError("tax-loss harvesting needs at least a year of monthly prices")
+        raise InputError(msg("tax-loss harvesting needs at least a year of monthly prices"))
     w = np.array([float((weights or {}).get(a, 1.0 / len(assets) if weights is None else 0.0)) for a in assets])
     if w.sum() <= 0:
-        raise InputError("the base portfolio has no weight")
+        raise InputError(msg("the base portfolio has no weight"))
     w = w / w.sum()
     costs = costs_vector(assets, s.cost_bp)
     prices = month.to_numpy(dtype=float)
@@ -179,8 +180,8 @@ def run(market: MarketData, settings: TaxSettings | None = None, weights: dict |
     harvested = float(years_table["losses_harvested"].sum()) if len(years_table) else 0.0
     credits = float(years_table["tax_credit"].sum()) if len(years_table) else 0.0
     idx = pd.DatetimeIndex(dates)
-    growth = pd.DataFrame({"With harvesting": np.array(value_h) / np.array(invested),
-                           "Without harvesting": np.array(value_p) / np.array(invested)}, index=idx)
+    growth = pd.DataFrame({N_("With harvesting"): np.array(value_h) / np.array(invested),
+                           N_("Without harvesting"): np.array(value_p) / np.array(invested)}, index=idx)
     strategies = {
         "With harvesting": {"after_tax_irr": irr_h, "before_final_tax_irr": pre_h, "final_after_tax": after_h,
                             "final_value": value_h[-1], "losses_harvested": harvested, "tax_credits": credits},
@@ -189,19 +190,21 @@ def run(market: MarketData, settings: TaxSettings | None = None, weights: dict |
     }
     first_years = years_table.head(3)["tax_credit"].sum() if len(years_table) else 0.0
     headline = {
-        "value": alpha, "unit": "points a year", "label": "Tax alpha after the final sale",
-        "text": "n/a" if alpha is None else f"{alpha * 100:+.2f} points a year after tax; "
-                                             f"{(deferral or 0) * 100:+.2f} before the final sale",
-        "detail": f"losses harvested {harvested:,.0f} on {total_in:,.0f} invested; "
-                  f"{(first_years / credits if credits else 0):.0%} of the credits came in the first three years",
+        "value": alpha, "unit": "points a year", "label": msg("Tax alpha after the final sale"),
+        "text": msg("n/a") if alpha is None else
+        msg("{points} points a year after tax; {deferral} before the final sale", points=points(alpha),
+            deferral=points(deferral)),
+        "detail": msg("losses harvested {losses} on {invested} invested; {share} of the credits came in the first "
+                      "three years", losses=number(harvested, ",.0f"), invested=number(total_in, ",.0f"),
+                      share=number(first_years / credits if credits else 0, ".0%")),
     }
-    verdict_text = ("harvesting found no losses to bank on this history" if credits == 0 else
-                    "a deterministic tax effect on this path; its size depends on your rates and other gains")
+    verdict_text = (msg("harvesting found no losses to bank on this history") if credits == 0 else
+                    msg("a deterministic tax effect on this path; its size depends on your rates and other gains"))
     return MethodResult(
         KEY, TITLE, tuple(assets), dict(market.names), dates[0].date(), end_date.date(),
         {**asdict(s), "base_weights": {a: float(x) for a, x in zip(assets, w)}}, strategies, growth, headline,
         {"active_return": alpha, "trials": 1}, tables={"years": years_table},
         extras={"invested": pd.Series(invested, index=idx)},
-        notes=[*market.notes, "Rates and rules are simplified and are not tax advice; wash-sale rules differ by asset "
-               "and country."],
+        notes=[*market.notes, msg("Rates and rules are simplified and are not tax advice; wash-sale rules differ by "
+                                  "asset and country.")],
         rf_source=market.rf_source, verdict_text=verdict_text)

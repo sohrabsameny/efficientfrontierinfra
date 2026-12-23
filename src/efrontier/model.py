@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from .errors import InputError
+from .i18n import listing, msg, number
 
 # Relative tolerance used to decide whether a symmetric matrix is positive semi-definite.
 PSD_REL_TOL = 1e-8
@@ -25,7 +26,7 @@ VOL_EPS = 1e-9
 def _names(assets: Iterable[object]) -> tuple[str, ...]:
     names = tuple(str(a) for a in assets)
     if not names:
-        raise InputError("at least one asset is required")
+        raise InputError(msg("at least one asset is required"))
     seen: set[str] = set()
     dupes: set[str] = set()
     for name in names:
@@ -33,7 +34,7 @@ def _names(assets: Iterable[object]) -> tuple[str, ...]:
             dupes.add(name)
         seen.add(name)
     if dupes:
-        raise InputError(f"duplicate asset names: {', '.join(sorted(dupes))}")
+        raise InputError(msg("duplicate asset names: {dupes}", dupes=listing(sorted(dupes))))
     return names
 
 
@@ -60,21 +61,22 @@ class MarketInputs:
         mu = np.asarray(self.mu, dtype=float).reshape(-1)
         cov = np.asarray(self.cov, dtype=float)
         if mu.shape != (n,):
-            raise InputError(f"expected {n} expected returns, got {mu.size}")
+            raise InputError(msg("expected {n} expected returns, got {size}", n=n, size=mu.size))
         if cov.shape != (n, n):
-            raise InputError(f"expected a {n}x{n} covariance matrix, got {cov.shape}")
+            raise InputError(msg("expected a {n}x{n} covariance matrix, got {shape}", n=n, shape=cov.shape))
         if not (np.isfinite(mu).all() and np.isfinite(cov).all()):
-            raise InputError("expected returns and covariance must be finite numbers")
+            raise InputError(msg("expected returns and covariance must be finite numbers"))
         scale = float(np.max(np.abs(cov))) or 1.0
         if float(np.max(np.abs(cov - cov.T))) > 1e-8 * scale:
-            raise InputError("covariance matrix must be symmetric")
+            raise InputError(msg("covariance matrix must be symmetric"))
         cov = 0.5 * (cov + cov.T)
         if (np.diag(cov) < 0).any():
-            raise InputError("covariance matrix has negative variances")
+            raise InputError(msg("covariance matrix has negative variances"))
         eig = np.linalg.eigvalsh(cov)
         if eig[0] < -PSD_REL_TOL * max(eig[-1], 1e-300):
             raise InputError(
-                f"covariance matrix is not positive semi-definite (smallest eigenvalue {eig[0]:.3e})"
+                msg("covariance matrix is not positive semi-definite (smallest eigenvalue {value})",
+                    value=number(eig[0], ".3e"))
             )
         object.__setattr__(self, "assets", names)
         object.__setattr__(self, "mu", _frozen(mu))
@@ -97,18 +99,18 @@ class MarketInputs:
         n = len(assets)
         vol_a = np.asarray(vol, dtype=float).reshape(-1)
         if vol_a.shape != (n,):
-            raise InputError(f"expected {n} volatilities, got {vol_a.size}")
+            raise InputError(msg("expected {n} volatilities, got {size}", n=n, size=vol_a.size))
         if (vol_a < 0).any():
-            raise InputError("volatilities must be non-negative")
+            raise InputError(msg("volatilities must be non-negative"))
         c = np.eye(n) if corr is None else np.asarray(corr, dtype=float)
         if c.shape != (n, n):
-            raise InputError(f"expected a {n}x{n} correlation matrix, got {c.shape}")
+            raise InputError(msg("expected a {n}x{n} correlation matrix, got {shape}", n=n, shape=c.shape))
         if not np.allclose(np.diag(c), 1.0, atol=1e-9):
-            raise InputError("correlation matrix must have ones on the diagonal")
+            raise InputError(msg("correlation matrix must have ones on the diagonal"))
         if (np.abs(c) > 1 + 1e-12).any():
-            raise InputError("correlations must lie in [-1, 1]")
+            raise InputError(msg("correlations must lie in [-1, 1]"))
         if not np.allclose(c, c.T, atol=1e-12):
-            raise InputError("correlation matrix must be symmetric")
+            raise InputError(msg("correlation matrix must be symmetric"))
         cov = c * np.outer(vol_a, vol_a)
         return cls(tuple(assets), np.asarray(mu, dtype=float), cov)
 
@@ -129,9 +131,10 @@ class MarketInputs:
         top = float(v.max()) if v.size else 0.0
         return v <= RISKLESS_REL * top if top > 0 else np.ones(self.n, dtype=bool)
 
-    def riskless_names(self) -> str:
+    def riskless_names(self) -> dict:
+        """The assets without risk, as the values of a message about them."""
         names = [a for a, r in zip(self.assets, self.riskless) if r]
-        return ", ".join(names) + (" has" if len(names) == 1 else " have")
+        return {"assets": listing(names), "n": len(names)}
 
     @property
     def corr(self) -> np.ndarray:
@@ -146,7 +149,8 @@ class MarketInputs:
         try:
             return self.assets.index(asset)
         except ValueError:
-            raise InputError(f"unknown asset '{asset}'; known: {', '.join(self.assets)}") from None
+            raise InputError(msg("unknown asset '{asset}'; known: {names}", asset=asset,
+                                 names=listing(self.assets))) from None
 
     def subset(self, assets: Sequence[str]) -> MarketInputs:
         idx = [self.index_of(a) for a in assets]
@@ -176,11 +180,12 @@ class GroupConstraint:
     def __post_init__(self) -> None:
         object.__setattr__(self, "members", tuple(self.members))
         if not self.members:
-            raise InputError(f"group '{self.name}' has no members")
+            raise InputError(msg("group '{name}' has no members", name=self.name))
         if self.min is None and self.max is None:
-            raise InputError(f"group '{self.name}' needs a min, a max or both")
+            raise InputError(msg("group '{name}' needs a min, a max or both", name=self.name))
         if self.min is not None and self.max is not None and self.min > self.max:
-            raise InputError(f"group '{self.name}': min {self.min} exceeds max {self.max}")
+            raise InputError(msg("group '{name}': min {min} exceeds max {max}", name=self.name, min=self.min,
+                                 max=self.max))
 
 
 @dataclass(frozen=True)
@@ -202,20 +207,23 @@ class Constraints:
         lo = np.asarray(self.lower, dtype=float).reshape(-1)
         hi = np.asarray(self.upper, dtype=float).reshape(-1)
         if lo.shape != (n,) or hi.shape != (n,):
-            raise InputError("lower and upper bounds must have one entry per asset")
+            raise InputError(msg("lower and upper bounds must have one entry per asset"))
         if np.isnan(lo).any() or np.isnan(hi).any():
-            raise InputError("bounds must not be NaN; use -inf or +inf for no bound")
+            raise InputError(msg("bounds must not be NaN; use -inf or +inf for no bound"))
         bad = [names[i] for i in np.flatnonzero(lo > hi)]
         if bad:
-            raise InputError(f"lower bound exceeds upper bound for: {', '.join(bad)}")
+            raise InputError(msg("lower bound exceeds upper bound for: {bad}", bad=listing(bad)))
         for g in self.groups:
             missing = [m for m in g.members if m not in names]
             if missing:
-                raise InputError(f"group '{g.name}' refers to unknown assets: {', '.join(missing)}")
+                raise InputError(msg("group '{name}' refers to unknown assets: {missing}", name=g.name,
+                                     missing=listing(missing)))
         if lo.sum() > 1 + 1e-12:
-            raise InputError(f"lower bounds sum to {lo.sum():.4f} > 1, so no portfolio is feasible")
+            raise InputError(msg("lower bounds sum to {sum} > 1, so no portfolio is feasible",
+                                 sum=number(lo.sum(), ".4f")))
         if hi.sum() < 1 - 1e-12:
-            raise InputError(f"upper bounds sum to {hi.sum():.4f} < 1, so no portfolio is feasible")
+            raise InputError(msg("upper bounds sum to {sum} < 1, so no portfolio is feasible",
+                                 sum=number(hi.sum(), ".4f")))
         object.__setattr__(self, "assets", names)
         object.__setattr__(self, "lower", _frozen(lo))
         object.__setattr__(self, "upper", _frozen(hi))
@@ -254,16 +262,17 @@ class Constraints:
             default_bounds = (None, None) if short_selling else (0.0, 1.0)
         lo_d, hi_d = _bound_pair(default_bounds)
         if not short_selling and lo_d < 0:
-            raise InputError("default lower bound is negative but short_selling is false")
+            raise InputError(msg("default lower bound is negative but short_selling is false"))
         lo = np.full(n, lo_d)
         hi = np.full(n, hi_d)
         for asset, pair in (bounds or {}).items():
             if asset not in names:
-                raise InputError(f"bounds refer to unknown asset '{asset}'; known: {', '.join(names)}")
+                raise InputError(msg("bounds refer to unknown asset '{asset}'; known: {names}", asset=asset,
+                                     names=listing(names)))
             i = names.index(asset)
             lo[i], hi[i] = _bound_pair(pair)
             if not short_selling and lo[i] < 0:
-                raise InputError(f"negative lower bound for '{asset}' but short_selling is false")
+                raise InputError(msg("negative lower bound for '{asset}' but short_selling is false", asset=asset))
         return cls(names, lo, hi, tuple(groups))
 
     # ---- queries
@@ -314,11 +323,11 @@ class Constraints:
 
 def _bound_pair(pair: tuple[float | None, float | None] | Sequence[float | None]) -> tuple[float, float]:
     if pair is None or len(pair) != 2:
-        raise InputError(f"a bound must be a pair [lower, upper], got {pair!r}")
+        raise InputError(msg("a bound must be a pair [lower, upper], got {pair}", pair=repr(pair)))
     lo = -np.inf if pair[0] is None else float(pair[0])
     hi = np.inf if pair[1] is None else float(pair[1])
     if lo > hi:
-        raise InputError(f"lower bound {lo} exceeds upper bound {hi}")
+        raise InputError(msg("lower bound {lo} exceeds upper bound {hi}", lo=lo, hi=hi))
     return lo, hi
 
 
@@ -345,7 +354,7 @@ class Portfolio:
     ) -> Portfolio:
         w = np.asarray(weights, dtype=float).reshape(-1)
         if w.shape != (inputs.n,):
-            raise InputError(f"expected {inputs.n} weights, got {w.size}")
+            raise InputError(msg("expected {n} weights, got {size}", n=inputs.n, size=w.size))
         ret = float(inputs.mu @ w)
         var = float(w @ inputs.cov @ w)
         vol = float(np.sqrt(max(var, 0.0)))
@@ -391,7 +400,7 @@ class FrontierResult:
         """One row per frontier portfolio: return, volatility, Sharpe and weights."""
         pts = {"efficient": self.efficient, "inefficient": self.inefficient}.get(branch)
         if pts is None:
-            raise InputError("branch must be 'efficient' or 'inefficient'")
+            raise InputError(msg("branch must be 'efficient' or 'inefficient'"))
         rows = []
         for p in pts:
             row = {"expected_return": p.expected_return, "volatility": p.volatility, "sharpe": p.sharpe}

@@ -13,19 +13,20 @@ import streamlit as st
 
 from efrontier import __version__
 from efrontier.catalogue import REPO_URL
+from efrontier.i18n import N_, msg, tr
 from efrontier.methods import METHODS, ORDER
+from efrontier.webapp.languages import choose_language, dress_page, language_switch
 from efrontier.webapp.learn import explain_on_hover
 from efrontier.webapp.state import PUBLIC, page_path
 
 #: Root-level secrets that the data sources read from the environment (never an LLM key).
 SOURCE_SECRETS = ("FRED_API_KEY", "COINGECKO_API_KEY", "COINGECKO_PLAN")
 #: Short menu titles of the method pages.
-MENU_TITLES = {"regimes": "Regimes", "taxloss": "Tax harvesting", "costs": "Trading costs",
-               "dfl": "Learned forecasts", "diversity": "Diversity", "signatures": "Signatures",
-               "entropy": "Views and tail risk", "conformal": "Calibrated worst case",
-               "shrinkage": "Covariance shrinkage",
-               "hrp": "Risk tree", "causal": "Causal links", "goals": "Goal planner", "reference": "Reference portfolio",
-               "audit": "Overfitting audit"}
+MENU_TITLES = {"regimes": N_("Regimes"), "taxloss": N_("Tax harvesting"), "costs": N_("Trading costs"),
+               "dfl": N_("Learned forecasts"), "diversity": N_("Diversity"), "signatures": N_("Signatures"),
+               "entropy": N_("Views and tail risk"), "conformal": N_("Calibrated worst case"),
+               "shrinkage": N_("Covariance shrinkage"), "hrp": N_("Risk tree"), "causal": N_("Causal links"),
+               "goals": N_("Goal planner"), "reference": N_("Reference portfolio"), "audit": N_("Overfitting audit")}
 
 
 def secrets_to_environment(names=SOURCE_SECRETS) -> None:
@@ -42,34 +43,37 @@ def secrets_to_environment(names=SOURCE_SECRETS) -> None:
 
 
 def main() -> None:
-    st.set_page_config(page_title="Efficient frontier", page_icon=":material/show_chart:", layout="wide")
+    choose_language()
+    st.set_page_config(page_title=tr("Efficient frontier"), page_icon=":material/show_chart:", layout="wide")
     secrets_to_environment()
+    dress_page()
+    language_switch()
     pages = {
-        "Analyse": [
-            st.Page(page_path("frontier"), title="Frontier", icon=":material/show_chart:", default=True),
-            st.Page(page_path("through_time"), title="Through time", icon=":material/timeline:"),
-            st.Page(page_path("inputs"), title="Direct inputs", icon=":material/tune:"),
+        tr("Analyse"): [
+            st.Page(page_path("frontier"), title=tr("Frontier"), icon=":material/show_chart:", default=True),
+            st.Page(page_path("through_time"), title=tr("Through time"), icon=":material/timeline:"),
+            st.Page(page_path("inputs"), title=tr("Direct inputs"), icon=":material/tune:"),
         ],
-        "Methods": [
-            st.Page(page_path(METHODS[k].page), title=MENU_TITLES[k], icon=METHODS[k].icon) for k in ORDER
+        tr("Methods"): [
+            st.Page(page_path(METHODS[k].page), title=tr(MENU_TITLES[k]), icon=METHODS[k].icon) for k in ORDER
         ],
-        "Assets": [
-            st.Page(page_path("add_assets"), title="Add assets", icon=":material/add_circle:"),
-            st.Page(page_path("library"), title="Your assets", icon=":material/inventory_2:"),
-            st.Page(page_path("currencies"), title="Exchange rates", icon=":material/currency_exchange:"),
+        tr("Assets"): [
+            st.Page(page_path("add_assets"), title=tr("Add assets"), icon=":material/add_circle:"),
+            st.Page(page_path("library"), title=tr("Your assets"), icon=":material/inventory_2:"),
+            st.Page(page_path("currencies"), title=tr("Exchange rates"), icon=":material/currency_exchange:"),
         ],
-        "Help": [
-            st.Page(page_path("guide"), title="Guide", icon=":material/menu_book:"),
-            st.Page(page_path("glossary"), title="Glossary", icon=":material/dictionary:"),
+        tr("Help"): [
+            st.Page(page_path("guide"), title=tr("Guide"), icon=":material/menu_book:"),
+            st.Page(page_path("glossary"), title=tr("Glossary"), icon=":material/dictionary:"),
         ],
     }
     nav = st.navigation(pages, position="top")
     nav.run()
     st.divider()
     explain_on_hover()
-    mode = "public mode: nothing you add is stored" if PUBLIC else "local mode"
-    st.caption(f"efrontier v{__version__} · {mode} · [source code]({REPO_URL}) · "
-               "for analysis and education, not investment advice")
+    mode = msg("public mode: nothing you add is stored") if PUBLIC else msg("local mode")
+    st.caption(tr("efrontier v{version} · {mode} · [source code]({url}) · for analysis and education, not investment "
+                  "advice", version=__version__, mode=mode, url=REPO_URL))
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@ from datetime import date
 import pandas as pd
 
 from ..errors import DataUnavailableError
+from ..i18n import day, msg, number, reason
 from .base import DataSource
 from .cache import PriceCache
 from .fx import CRYPTO, FxRates
@@ -44,10 +45,10 @@ def normalise_currency(code: str | None) -> tuple[str | None, float, str | None]
     code = str(code).strip()
     if code in MINOR_UNITS:
         major, mult = MINOR_UNITS[code]
-        return major, mult, f"prices quoted in {code} were scaled to {major}"
+        return major, mult, msg("prices quoted in {code} were scaled to {currency}", code=code, currency=major)
     up = code.upper()
     if up in STABLECOINS:
-        return "USD", 1.0, f"{up} prices were treated as USD"
+        return "USD", 1.0, msg("{currency} prices were treated as USD", currency=up)
     return up, 1.0, None
 
 
@@ -72,7 +73,8 @@ class CurrencyConverter:
         try:
             return self.rates.cross(ccy, self.base, start, end)
         except DataUnavailableError as exc:
-            raise DataUnavailableError(f"no exchange rate to convert {ccy} into {self.base}: {exc}") from exc
+            raise DataUnavailableError(msg("no exchange rate to convert {currency} into {base}: {reason}", currency=ccy,
+                                           base=self.base, reason=reason(exc))) from exc
 
     def to_base(
         self, prices: pd.Series, currency: str | None, start: date | None = None, end: date | None = None
@@ -81,26 +83,30 @@ class CurrencyConverter:
         iso, mult, note = normalise_currency(currency)
         notes = [note] if note else []
         if iso is None:
-            notes.append(f"currency unknown; prices are assumed to be in {self.base}")
+            notes.append(msg("currency unknown; prices are assumed to be in {base}", base=self.base))
             return prices, None, notes
         scaled = prices * mult
         if iso == self.base or scaled.empty:
             return scaled, iso, notes
         if iso not in ISO_CODES and iso not in CRYPTO_QUOTES:
-            notes.append(f"'{iso}' is not a common ISO 4217 currency code; check the currency of this asset")
+            notes.append(msg("'{currency}' is not a common ISO 4217 currency code; check the currency of this asset",
+                             currency=iso))
         # rates are needed up to the last price, which can be long before the end of the window
         fx = self.rate(iso, start, scaled.index[-1].date())
-        span = f"{fx.index[0].date()} to {fx.index[-1].date()}" if len(fx) else "no dates"
+        span = msg("{start} to {end}", start=day(fx.index[0]), end=day(fx.index[-1])) if len(fx) else msg("no dates")
         covered = scaled[scaled.index >= fx.index[0]] if len(fx) else scaled
         converted = apply_fx(covered, fx)
         coverage = len(converted) / max(len(covered), 1)
         if coverage < MIN_FX_COVERAGE or not len(converted):
             raise DataUnavailableError(
-                f"the {iso} to {self.base} exchange rate ({len(fx)} rates, {span}) covers only "
-                f"{coverage:.0%} of the {len(covered)} price dates; check that '{iso}' is the right currency, "
-                "or set base_currency to none to skip conversion"
+                msg("the {currency} to {base} exchange rate ({n} rates, {span}) covers only {coverage} of the "
+                    "{dates} price dates; check that '{currency}' is the right currency, or set base_currency to "
+                    "none to skip conversion", currency=iso, base=self.base, n=len(fx), span=span,
+                    coverage=number(coverage, ".0%"), dates=len(covered))
             )
         if len(covered) < len(scaled):
-            notes.append(f"prices before {fx.index[0].date()}, the first {iso} to {self.base} rate, were left out")
-        notes.append(f"converted from {iso} to {self.base} at the daily exchange rate")
+            notes.append(msg("prices before {date}, the first {currency} to {base} rate, were left out",
+                             date=day(fx.index[0]), currency=iso, base=self.base))
+        notes.append(msg("converted from {currency} to {base} at the daily exchange rate", currency=iso,
+                         base=self.base))
         return converted, iso, notes

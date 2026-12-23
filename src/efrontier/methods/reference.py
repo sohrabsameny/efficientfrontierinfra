@@ -24,6 +24,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 import pandas as pd
 
+from ..i18n import N_, msg, number
 from ..optimize.qp import _cvxpy
 from .common import (
     MarketData, MethodResult, base_vector, costs_vector, decision_dates, per_year, policy_result, shrunk_covariance,
@@ -31,7 +32,7 @@ from .common import (
 from .solver import _factor
 
 KEY = "reference"
-TITLE = "Reference and total portfolio"
+TITLE = N_("Reference and total portfolio")
 HORIZON = 21
 
 
@@ -85,7 +86,7 @@ def run(market: MarketData, settings: ReferenceSettings | None = None, weights: 
     dates = decision_dates(market, max(s.lookback_days, 30), TITLE)
     ref = base_vector(market, weights)
     solver = ActiveBudget(market.constraints, ref, costs_vector(assets, s.cost_bp))
-    main, bench = "Total portfolio", "Reference portfolio"
+    main, bench = N_("Total portfolio"), N_("Reference portfolio")
     decisions = {main: {}, bench: {}}
     w, active, spent, unsolved = ref, [], [], 0
     for k, d in enumerate(dates):
@@ -106,12 +107,14 @@ def run(market: MarketData, settings: ReferenceSettings | None = None, weights: 
         "asset": assets, "name": [market.names.get(a, a) for a in assets], "reference": tidy(ref), "now": tidy(w),
         "active": tidy(w - ref),
         "active_risk": np.mean(spent, axis=0) * math.sqrt(252.0 / HORIZON), "added": np.sum(active, axis=0) / years})
-    notes = [f"In {unsolved} months no mix met the budget and the limits; the reference was held."] if unsolved else []
+    notes = [msg("In {n} months no mix met the budget and the limits; the reference was held.",
+                 n=unsolved)] if unsolved else []
     out = policy_result(KEY, TITLE, market, {**asdict(s), "base_weights": dict(zip(assets, map(float, ref)))}, decisions,
-                        main, bench, 1, "Growth over the reference portfolio", "", s.cost_bp,
+                        main, bench, 1, msg("Growth over the reference portfolio"), "", s.cost_bp,
                         tables={"attribution": table}, notes=notes)
     te = out.gain.get("tracking_error")
-    out.headline["detail"] = (f"active risk {te or 0:.1%} a year against a budget of {s.active_risk:.1%}; volatility "
-                              f"{out.strategies[main].get('volatility') or 0:.1%} against "
-                              f"{out.strategies[bench].get('volatility') or 0:.1%}")
+    out.headline["detail"] = msg("active risk {risk} a year against a budget of {budget}; volatility {volatility} "
+                                 "against {base}", risk=number(te or 0, ".1%"), budget=number(s.active_risk, ".1%"),
+                                 volatility=number(out.strategies[main].get("volatility") or 0, ".1%"),
+                                 base=number(out.strategies[bench].get("volatility") or 0, ".1%"))
     return out

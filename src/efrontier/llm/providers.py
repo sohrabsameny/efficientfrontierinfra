@@ -24,6 +24,7 @@ import requests
 
 from .. import __version__
 from ..errors import LLMError
+from ..i18n import msg
 
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2026-10-21"
@@ -116,7 +117,7 @@ class LLMProvider(ABC):
         retries: int = 3,
     ):
         if not api_key:
-            raise LLMError(f"{self.name}: an API key is required")
+            raise LLMError(msg("{provider}: an API key is required", provider=self.name))
         self._api_key = api_key
         self.model = model
         self.max_tokens = max_tokens
@@ -140,27 +141,29 @@ class LLMProvider(ABC):
             try:
                 resp = self.session.post(url, headers=self._headers(), json=body, timeout=self.timeout)
             except requests.RequestException as exc:
-                last = f"network error: {exc.__class__.__name__}"
+                last = msg("network error: {error}", error=exc.__class__.__name__)
                 if attempt < self.retries:
                     time.sleep(min(2**attempt, 20))
                     continue
-                raise LLMError(f"{self.name}: {last}") from None
+                raise LLMError(msg("{provider}: {reason}", provider=self.name, reason=last)) from None
             if resp.status_code in RETRY_STATUS and attempt < self.retries:
                 delay = _retry_after(resp) or float(2**attempt)
                 time.sleep(min(delay, 30.0))
                 continue
             if resp.status_code >= 400:
-                raise LLMError(f"{self.name}: HTTP {resp.status_code}: {_error_message(resp)}")
+                raise LLMError(msg("{provider}: HTTP {status}: {reason}", provider=self.name, status=resp.status_code,
+                                   reason=_error_message(resp)))
             try:
                 data = resp.json()
             except ValueError:
-                raise LLMError(f"{self.name}: response is not JSON") from None
+                raise LLMError(msg("{provider}: response is not JSON", provider=self.name)) from None
             if isinstance(data, dict) and data.get("error"):
                 err = data["error"]
-                msg = err.get("message") if isinstance(err, dict) else str(err)
-                raise LLMError(f"{self.name}: {msg}")
+                said = err.get("message") if isinstance(err, dict) else str(err)
+                raise LLMError(msg("{provider}: {reason}", provider=self.name, reason=said))
             return data
-        raise LLMError(f"{self.name}: request failed ({last or 'retries exhausted'})")
+        raise LLMError(msg("{provider}: request failed ({reason})", provider=self.name,
+                           reason=last or msg("retries exhausted")))
 
 
 def _retry_after(resp) -> float | None:
@@ -227,7 +230,7 @@ class _AnthropicSession(ChatSession):
         usage = data.get("usage") or {}
         self._count(usage.get("input_tokens"), usage.get("output_tokens"))
         if stop == "refusal":
-            raise LLMError("anthropic: the model declined to answer (stop_reason 'refusal')")
+            raise LLMError(msg("anthropic: the model declined to answer (stop_reason 'refusal')"))
         text = "".join(b.get("text", "") for b in content if b.get("type") == "text")
         calls = [
             ToolCall(str(b.get("id")), str(b.get("name")), dict(b.get("input") or {}))
@@ -294,21 +297,21 @@ class _OpenRouterSession(ChatSession):
         data = self.p._post(OPENROUTER_URL, body)
         choices = data.get("choices") or []
         if not choices:
-            raise LLMError("openrouter: response has no choices")
+            raise LLMError(msg("openrouter: response has no choices"))
         choice = choices[0]
-        msg = choice.get("message") or {}
-        kept: dict = {"role": "assistant", "content": msg.get("content")}
-        if msg.get("tool_calls"):
-            kept["tool_calls"] = msg["tool_calls"]
-        if msg.get("reasoning_details"):
-            kept["reasoning_details"] = msg["reasoning_details"]  # sent back unmodified, in order
-        elif msg.get("reasoning"):
-            kept["reasoning"] = msg["reasoning"]
+        message = choice.get("message") or {}
+        kept: dict = {"role": "assistant", "content": message.get("content")}
+        if message.get("tool_calls"):
+            kept["tool_calls"] = message["tool_calls"]
+        if message.get("reasoning_details"):
+            kept["reasoning_details"] = message["reasoning_details"]  # sent back unmodified, in order
+        elif message.get("reasoning"):
+            kept["reasoning"] = message["reasoning"]
         self.messages.append(kept)
         usage = data.get("usage") or {}
         self._count(usage.get("prompt_tokens"), usage.get("completion_tokens"))
         calls = []
-        for tc in msg.get("tool_calls") or []:
+        for tc in message.get("tool_calls") or []:
             fn = tc.get("function") or {}
             raw = fn.get("arguments")
             err = None
@@ -319,7 +322,7 @@ class _OpenRouterSession(ChatSession):
             except (ValueError, TypeError) as exc:
                 args, err = {}, f"arguments are not valid JSON ({exc})"
             calls.append(ToolCall(str(tc.get("id")), str(fn.get("name")), args, err))
-        return AssistantTurn(msg.get("content") or "", calls, choice.get("finish_reason"), usage)
+        return AssistantTurn(message.get("content") or "", calls, choice.get("finish_reason"), usage)
 
     def send_user(self, text: str) -> AssistantTurn:
         self.messages.append({"role": "user", "content": text})
@@ -371,19 +374,21 @@ def make_provider(
     """
     provider = (provider or "auto").lower()
     if provider not in ("auto", *PROVIDERS):
-        raise LLMError(f"unknown LLM provider '{provider}'; choose auto, anthropic or openrouter")
+        raise LLMError(msg("unknown LLM provider '{provider}'; choose auto, anthropic or openrouter",
+                           provider=provider))
     key, hint = find_api_key(provider, api_key, api_key_env)
     if not key:
         if required:
             raise LLMError(
-                "no LLM API key: pass one, or set ANTHROPIC_API_KEY, OPENROUTER_API_KEY or EFRONTIER_LLM_API_KEY"
+                msg("no LLM API key: pass one, or set ANTHROPIC_API_KEY, OPENROUTER_API_KEY or EFRONTIER_LLM_API_KEY")
             )
         return None
     if provider == "auto":
         provider = detect_provider(key) or hint or ""
         if not provider:
             raise LLMError(
-                f"cannot tell whether key {redact(key)} is for Anthropic or OpenRouter; set the provider explicitly"
+                msg("cannot tell whether key {key} is for Anthropic or OpenRouter; set the provider explicitly",
+                    key=redact(key))
             )
     cls = AnthropicProvider if provider == "anthropic" else OpenRouterProvider
     return cls(key, model, **kwargs)

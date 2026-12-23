@@ -11,9 +11,10 @@ Layers, from the bottom up:
 * ``efrontier.llm``: Claude and OpenRouter clients and the asset-resolution agent.
 * ``efrontier.pipeline``: end-to-end runs driven by a ``RunConfig``.
 * ``efrontier.cli``, ``efrontier.service`` (FastAPI) and ``efrontier.webapp`` (Streamlit): interfaces.
+* ``efrontier.i18n`` and ``efrontier.typography``: English, Arabic, Chinese and Persian for the web app, charts and pages.
 """
 
-__version__ = "0.14"
+__version__ = "0.15"
 
 from .model import Constraints, FrontierResult, GroupConstraint, MarketInputs, Portfolio
 from .optimize import compute_frontier

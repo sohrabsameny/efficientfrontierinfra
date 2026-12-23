@@ -26,11 +26,13 @@ import numpy as np
 import pandas as pd
 
 from ..errors import EfrontierError, InputError
+from ..i18n import N_, Name, form, listing, msg, number
 from . import causal, conformal, costs, dfl, diversity, entropy, hrp, reference, regimes, shrinkage, signatures
-from .common import MarketData, MethodResult, gain_test, growth_frame, metrics, per_year
+from .common import MarketData, MethodResult, gain_test, growth_frame, metrics, per_year, points
 
 KEY = "audit"
-TITLE = "Overfitting audit"
+TITLE = N_("Overfitting audit")
+STRATEGY = form("{strategy} ({method})")
 #: Methods whose backtests are audited (the tax and goal pages do not produce strategy returns).
 AUDITED = (regimes, costs, dfl, diversity, signatures, entropy, conformal, shrinkage, hrp, causal, reference)
 
@@ -78,7 +80,7 @@ def collect(market: MarketData, weights: dict | None, cost_bp: float, results: d
                 failed.append(module.TITLE)
                 continue
             if progress:
-                progress(f"{module.TITLE} ({k + 1} of {len(AUDITED)})")
+                progress(msg("{method} ({i} of {n})", method=Name(module.TITLE), i=k + 1, n=len(AUDITED)))
             try:
                 s = next(v for v in vars(module).values() if isinstance(v, type) and v.__name__.endswith("Settings"))(
                     cost_bp=cost_bp)
@@ -87,9 +89,9 @@ def collect(market: MarketData, weights: dict | None, cost_bp: float, results: d
                 failed.append(module.TITLE)
                 continue
         for name in r.growth.columns:
-            series[f"{name} ({r.title})"] = r.growth[name].pct_change().dropna()
+            series[STRATEGY(strategy=name, method=r.title)] = r.growth[name].pct_change().dropna()
     if len(series) < 3:
-        raise InputError("the audit needs at least three strategies; too few methods could run on these assets")
+        raise InputError(msg("the audit needs at least three strategies; too few methods could run on these assets"))
     frame = pd.concat(series, axis=1, join="inner").dropna()
     corr = np.corrcoef(frame.to_numpy().T)
     keep = [i for i in range(frame.shape[1]) if not any(corr[i, j] > 0.99999 for j in range(i))]
@@ -104,7 +106,7 @@ def run(market: MarketData, settings: AuditSettings | None = None, weights: dict
     ppy = per_year(frame.index)
     train = min(int(s.min_train_years * ppy), len(frame) // 2)
     if len(frame) < 252 or train < 60:
-        raise InputError(f"the strategies share only {len(frame)} days; the audit needs at least a year")
+        raise InputError(msg("the strategies share only {n} days; the audit needs at least a year", n=len(frame)))
     excess = frame.sub(rf, axis=0)
     n = frame.shape[1]
     pbo, ranks = overfitting_probability(excess.to_numpy(), s.blocks)
@@ -123,29 +125,33 @@ def run(market: MarketData, settings: AuditSettings | None = None, weights: dict
         picked[i:i + step] = frame.iloc[i:i + step, best]
         choices.append({"from": frame.index[i].date(), "followed": frame.columns[best]})
     idx = frame.index[train:]
-    main, bench = "Best so far, followed for a year", "All strategies equally"
+    main, bench = N_("Best so far, followed for a year"), N_("All strategies equally")
     nets = {main: pd.Series(picked[train:], idx), bench: frame.iloc[train:].mean(axis=1)}
     strategies = {k: metrics(v, rf) for k, v in nets.items()}
     diff = (strategies[main].get("cagr") or 0.0) - (strategies[bench].get("cagr") or 0.0)
     passing = int(table["passes"].fillna(False).astype(bool).sum())
     gain = gain_test(nets[main], nets[bench], 1)
     best = table.iloc[0]
-    word = "more likely than not to disappoint" if pbo > 0.5 else "a coin toss" if pbo > 0.4 else \
-        "some evidence of real differences" if pbo > 0.1 else "strong evidence of real differences"
+    word = (msg("picking the best of these is more likely than not to disappoint") if pbo > 0.5 else
+            msg("picking the best of these is a coin toss") if pbo > 0.4 else
+            msg("some evidence of real differences between the strategies") if pbo > 0.1 else
+            msg("strong evidence of real differences between the strategies"))
     return MethodResult(
         KEY, TITLE, tuple(market.assets), dict(market.names), idx[0].date(), idx[-1].date(),
         {**asdict(s), "strategies_tried": n}, strategies, growth_frame(nets),
-        {"value": diff, "unit": "points a year", "label": "Growth from following the best so far",
-         "text": f"{diff * 100:+.2f} points a year over holding all {n} strategies equally",
-         "detail": f"probability of overfitting {pbo:.0%}; {passing} of {n} strategies pass the gate over cash; the best, "
-                   f"{best['strategy']}, has a Sharpe ratio of {best['sharpe'] or 0:.2f}"},
+        {"value": diff, "unit": "points a year", "label": msg("Growth from following the best so far"),
+         "text": msg("{points} points a year over holding all {n} strategies equally", points=points(diff), n=n),
+         "detail": msg("probability of overfitting {pbo}; {passing} of {n} strategies pass the gate over cash; the "
+                       "best, {strategy}, has a Sharpe ratio of {sharpe}", pbo=number(pbo, ".0%"), passing=passing, n=n,
+                       strategy=Name(best["strategy"]), sharpe=number(best["sharpe"] or 0, ".2f"))},
         gain, tables={"strategies": table, "choices": pd.DataFrame(choices)},
         extras={"ranks": ranks, "cards": [
-            ("Probability of overfitting", f"{pbo:.0%}", "How often the best strategy of one half of the history lands in "
-             "the bottom half in the other. 50% means picking the best tells nothing"),
-            ("Strategies past the gate", f"{passing} of {n}", f"Deflated Sharpe ratio over cash of at least 95%, counting "
-             f"all {n} strategies as tries")]},
-        notes=[*market.notes, *([f"Not audited, because they could not run: {', '.join(failed)}."] if failed else [])],
+            (msg("Probability of overfitting"), number(pbo, ".0%"),
+             msg("How often the best strategy of one half of the history lands in the bottom half in the other. 50% "
+                 "means picking the best tells nothing")),
+            (msg("Strategies past the gate"), msg("{passing} of {n}", passing=passing, n=n),
+             msg("Deflated Sharpe ratio over cash of at least 95%, counting all {n} strategies as tries", n=n))]},
+        notes=[*market.notes, *([msg("Not audited, because they could not run: {methods}.",
+                                     methods=listing(Name(x) for x in failed))] if failed else [])],
         rf_source=market.rf_source,
-        verdict_text=f"picking the best of these is {word}" if pbo > 0.4 else f"{word} between the strategies"
-        if math.isfinite(pbo) else None)
+        verdict_text=word if math.isfinite(pbo) else None)

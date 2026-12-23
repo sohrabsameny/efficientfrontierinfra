@@ -31,8 +31,12 @@ import numpy as np
 
 from . import glossary
 from .dsr import probability
-from .plotting import _CSS, DARK, EXPLAIN_NOTE, FONT, LIGHT, MAX_SLOTS, OTHER_DARK, OTHER_LIGHT, SLOTS_DARK, SLOTS_LIGHT, _esc
-from .rolling import RollingResult, WindowResult, years_text
+from .i18n import day, dotted, language, listing, msg, number, shown, tr
+from .plotting import (
+    _CSS, DARK, LIGHT, MAX_SLOTS, OTHER_DARK, OTHER_LIGHT, SLOTS_DARK, SLOTS_LIGHT, _esc, explain_note, page_head,
+)
+from .rolling import RollingResult, WindowResult, whole_months
+from .typography import chart_config, font, set_chart
 
 BAR = 0.40  # column width, in window slots
 INSET = 0.004  # keeps neighbouring ribbons apart, in weight units
@@ -67,13 +71,18 @@ def _finite(x: float | None, default: float = 0.0) -> float:
 
 
 def _num(x: float | None, fmt: str = ".2f") -> str:
-    return "n/a" if x is None or not math.isfinite(x) else format(x, fmt)
+    return tr("n/a") if x is None or not math.isfinite(x) else tr(number(x, fmt))
 
 
 def _tick(w: WindowResult) -> str:
     if w.monthly or w.start.year == w.end.year:
-        return f"{w.start:%b %Y}<br>{w.end:%b %Y}"
-    return f"{w.start.year}<br>{w.end.year}"
+        return f"{tr(day(w.start, '%b %Y'))}<br>{tr(day(w.end, '%b %Y'))}"
+    return f"{tr(number(w.start.year))}<br>{tr(number(w.end.year))}"
+
+
+def _verdict(w: WindowResult) -> str:
+    dsr = probability(w.dsr)
+    return tr("DSR {dsr}, passes", dsr=dsr) if w.passes else tr("DSR {dsr}, does not pass", dsr=dsr)
 
 
 def _spread(ys: Sequence[float], gap: float, top: float) -> list[float]:
@@ -90,10 +99,10 @@ def _spread(ys: Sequence[float], gap: float, top: float) -> list[float]:
 
 def _weights_text(labels: Sequence[str], row: np.ndarray, k: int = 4) -> str:
     order = [j for j in np.argsort(-np.abs(row), kind="stable") if abs(row[j]) >= TINY]
-    parts = [f"{_esc(labels[j])} {row[j]:.0%}" for j in order[:k]]
+    parts = [f"{_esc(labels[j])} {tr(number(row[j], '.0%'))}" for j in order[:k]]
     if len(order) > k:
-        parts.append(f"+{len(order) - k} more")
-    return " · ".join(parts) if parts else "nothing held"
+        parts.append(tr("+{n} more", n=len(order) - k))
+    return dotted(parts) if parts else tr("nothing held")
 
 
 class _Series:
@@ -112,7 +121,7 @@ class _Series:
             keep = sorted(order[: MAX_SLOTS - 1].tolist())
             rest = [i for i in range(len(keys)) if i not in keep]
             members = [[keys[i]] for i in keep] + [[keys[i] for i in rest]]
-            labels = [keys[i] for i in keep] + [f"Other ({len(rest)})"]
+            labels = [keys[i] for i in keep] + [tr("Other ({n})", n=len(rest))]
             w = np.column_stack([w[:, keep], w[:, rest].sum(axis=1)])
             folded = True
         slots = SLOTS_DARK if dark else SLOTS_LIGHT
@@ -121,8 +130,8 @@ class _Series:
         self.folded = folded
         self.colors = [(OTHER_DARK if dark else OTHER_LIGHT) if folded and j == len(labels) - 1 else slots[j]
                        for j in range(len(labels))]
-        self.names = [", ".join(result.names.get(k, k) for k in m) if len(m) <= 3 else f"{len(m)} smaller holdings"
-                      for m in members]
+        self.names = [tr(listing(shown(result.names.get(k, k)) for k in m)) if len(m) <= 3 else
+                      tr("{n} smaller holdings", n=len(m)) for m in members]
         self.w = w
         # Stacking as Plotly's relative bar mode does it: positives upwards from zero, negatives downwards.
         self.lo = np.zeros_like(w)
@@ -160,7 +169,7 @@ def _empty(message: str, dark: bool, height: int = 320):
     fig.add_annotation(text=_esc(message), x=0.5, y=0.5, xref="paper", yref="paper", showarrow=False,
                        font=dict(color=t["ink2"], size=14))
     fig.update_layout(template="none", height=height, paper_bgcolor=t["surface"], plot_bgcolor=t["surface"],
-                      font=dict(family=FONT, color=t["ink"]), xaxis=dict(visible=False), yaxis=dict(visible=False))
+                      font=dict(family=font(), color=t["ink"]), xaxis=dict(visible=False), yaxis=dict(visible=False))
     return fig
 
 
@@ -175,7 +184,8 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
     done = [i for i, w in enumerate(windows) if w.ok]
     if not done:
         reasons = sorted({w.error or "" for w in windows} - {""})
-        return _empty("No window could be computed" + (f": {reasons[0]}" if reasons else ""), dark)
+        return _empty(tr("No window could be computed: {reason}", reason=reasons[0]) if reasons else
+                      tr("No window could be computed"), dark)
     s = _Series(result, dark)
     m = len(s.labels)
     long_only = bool((s.w[done] >= -1e-9).all())
@@ -185,8 +195,8 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
     sel = highlight if highlight is not None and 0 <= highlight < n else done[-1]
     leader = {i: int(np.argmax(s.w[i])) for i in done}
     conf = float(result.confidence)
-    count, unit = years_text(result.settings.years).split(" ")
-    span = f"{count}-{unit.rstrip('s')}"  # "2-year", "6-month"
+    months = whole_months(result.settings.years)
+    rtl = language().rtl
 
     lanes = ["river", "curves", "dsr", "pulse", *(["rf"] if show_rf else []), "coverage"]
     lane_px = {"river": 280, "curves": 200, "dsr": 118, "pulse": 104, "rf": 68, "coverage": 18 * m + 20}
@@ -199,20 +209,21 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
             right = {"type": "xy", "rowspan": len(lanes) - 2}
         specs.append([{"type": "xy"}, right])
     lane_titles = {
-        "river": f"Maximum-DSR mix per {span} window",
-        "curves": "Each asset's weight, window by window (a gap where it has no prices)",
-        "dsr": "Deflated Sharpe ratio of that mix",
-        "pulse": "Change from the previous window: bought above zero, sold below",
-        "rf": f"Risk-free rate: {result.rf_source}",
-        "coverage": "Price history: filled where the asset covers the window",
+        "river": tr("Maximum-DSR mix per {n}-month window", n=months) if months is not None else
+        tr("Maximum-DSR mix per {n}-year window", n=number(result.settings.years, "g")),
+        "curves": tr("Each asset's weight, window by window (a gap where it has no prices)"),
+        "dsr": tr("Deflated Sharpe ratio of that mix"),
+        "pulse": tr("Change from the previous window: bought above zero, sold below"),
+        "rf": tr("Risk-free rate: {source}", source=result.rf_source),
+        "coverage": tr("Price history: filled where the asset covers the window"),
     }
-    journey_title = "Path of the mix" if simplex else "Return against volatility"  # short: the column is narrow
+    journey_title = tr("Path of the mix") if simplex else tr("Return against volatility")  # short: a narrow column
     for r, lane in enumerate(lanes):
         titles.append(lane_titles[lane])
         if r == 0:
             titles.append(journey_title)
         elif r == 2:
-            titles.append("Weights across windows")
+            titles.append(tr("Weights across windows"))
     plot_h = sum(lane_px[lane] for lane in lanes)
     spacing_px = 46
     height = plot_h + spacing_px * (len(lanes) - 1) + 78 + HEADER + 132
@@ -223,9 +234,9 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
     )
     row = {lane: r + 1 for r, lane in enumerate(lanes)}
     x_end = n - 1 + 0.5 + GUTTER
-    labels = [w.label for w in windows]
+    labels = [tr(w.label) for w in windows]
     surface, ink, ink2, grid, axis = t["surface"], t["ink"], t["ink2"], t["grid"], t["axis"]
-    hover_bg = dict(bgcolor=surface, bordercolor=axis, font=dict(color=ink, family=FONT, size=12))
+    hover_bg = dict(bgcolor=surface, bordercolor=axis, font=dict(color=ink, family=font(), size=12))
 
     # ---------------------------------------------------------------- river
     ribbon_alpha = 0.22 if dark else 0.24
@@ -253,23 +264,19 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
                           row=1, col=1)
     failed = [i for i in range(n) if not windows[i].ok]
     fig.add_trace(go.Bar(
-        x=failed or [None], y=[1.0] * len(failed) or [None], width=BAR, name="Not computed",
+        x=failed or [None], y=[1.0] * len(failed) or [None], width=BAR, name=tr("Not computed"),
         marker=dict(color=surface, line=dict(color=axis, width=1),
                     pattern=dict(shape="/", fgcolor=axis, bgcolor=surface, size=7, solidity=0.18)),
-        customdata=[[windows[i].label, _esc(windows[i].error or "")] for i in failed],
-        hovertemplate="<b>%{customdata[0]}</b><br>Not computed: %{customdata[1]}<extra></extra>",
+        customdata=[[labels[i], _esc(tr(windows[i].error))] for i in failed],
+        hovertemplate="<b>%{customdata[0]}</b><br>" + tr("Not computed: %{customdata[1]}") + "<extra></extra>",
         showlegend=bool(failed), legendrank=1000), row=1, col=1)
     for j in range(m):
-        cd = []
-        for i in done:
-            w = windows[i]
-            verdict = "passes" if w.passes else "does not pass"
-            cd.append([w.label, f"DSR {probability(w.dsr)}, {verdict}", _esc(s.names[j])])
+        cd = [[labels[i], _verdict(windows[i]), _esc(s.names[j])] for i in done]
         fig.add_trace(go.Bar(
             x=done, y=s.w[done, j], width=BAR, name=s.labels[j], legendgroup=s.labels[j], legendrank=j,
             marker=dict(color=s.colors[j], line=dict(color=surface, width=1.5)), customdata=cd,
-            hovertemplate=("<b>%{fullData.name}</b> · %{customdata[0]}<br>%{customdata[2]}<br>Weight %{y:.1%}<br>"
-                           "%{customdata[1]}<extra></extra>")), row=1, col=1)
+            hovertemplate=("<b>%{fullData.name}</b>" + language().dot + "%{customdata[0]}<br>%{customdata[2]}<br>" + tr("Weight %{y:.1%}")
+                           + "<br>%{customdata[1]}<extra></extra>")), row=1, col=1)
     # direct labels right of the latest computed column, nudged apart
     last = done[-1]
     marks = sorted(((float((s.lo[last, j] + s.hi[last, j]) / 2), j) for j in range(m) if abs(s.w[last, j]) >= 0.03))
@@ -277,12 +284,12 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
     placed = _spread([y for y, _ in marks], 0.07 * (y_max - y_min), y_max)
     for (y, j), yp in zip(marks, placed):
         fig.add_annotation(x=last + BAR / 2 + 0.25, y=yp, xref="x", yref="y", xanchor="left", showarrow=False,
-                           text=f"<span style='color:{s.colors[j]}'>■</span> {_esc(s.labels[j])} {s.w[last, j]:.0%}",
+                           text=_marked(s, last, j),
                            font=dict(size=11, color=ink))
 
     # ---------------------------------------------------------------- weight curves
     r = row["curves"]
-    verdicts = [(f"DSR {probability(w.dsr)}, {'passes' if w.passes else 'does not pass'}" if w.ok else "") for w in windows]
+    verdicts = [_verdict(w) if w.ok else "" for w in windows]
     for j in range(m):
         ys = [float(s.w[i, j]) if windows[i].ok and s.listed(windows[i], j) else None for i in range(n)]
         fig.add_trace(go.Scatter(
@@ -290,14 +297,14 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
             connectgaps=False, line=dict(color=s.colors[j], width=2.2),
             marker=dict(size=6, color=s.colors[j], line=dict(color=surface, width=1.2)),
             customdata=[[labels[i], verdicts[i]] for i in range(n)],
-            hovertemplate="<b>%{fullData.name}</b> · %{customdata[0]}<br>Weight %{y:.1%}<br>%{customdata[1]}<extra></extra>"),
+            hovertemplate="<b>%{fullData.name}</b>" + language().dot + "%{customdata[0]}<br>" + tr("Weight %{y:.1%}")
+            + "<br>%{customdata[1]}<extra></extra>"),
             row=r, col=1)
     curve_lo, curve_hi = min(0.0, float(s.w[done].min())), max(1.0, float(s.w[done].max()))
     marks = sorted((float(s.w[last, j]), j) for j in range(m) if s.listed(windows[last], j))
     for (y, j), yp in zip(marks, _spread([y for y, _ in marks], 0.12 * (curve_hi - curve_lo), curve_hi)):
         fig.add_annotation(x=last + 0.25, y=yp, xref=f"x{_axis(fig, r)}", yref=f"y{_axis(fig, r)}", xanchor="left",
-                           showarrow=False, font=dict(size=11, color=ink),
-                           text=f"<span style='color:{s.colors[j]}'>■</span> {_esc(s.labels[j])} {s.w[last, j]:.0%}")
+                           showarrow=False, font=dict(size=11, color=ink), text=_marked(s, last, j))
     ring_curves = len(fig.data)
     fig.add_trace(_curve_cursor(go, s, windows, sel, ink), row=r, col=1)
 
@@ -318,22 +325,25 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
         cd = []
         for i in idx:
             w = windows[i]
-            cd.append([w.label, "passes" if passed else "does not pass", _num(w.sharpe), _num(w.sr0), probability(w.psr0),
-                       f"{w.rf:.2%}", f"{w.observations:,}", _esc(s.labels[leader[i]]), probability(w.dsr)])
+            cd.append([labels[i], _verdict(w), _num(w.sharpe), _num(w.sr0), tr(probability(w.psr0)),
+                       tr(number(w.rf, ".2%")), tr(number(w.observations, ",")), _esc(s.labels[leader[i]])])
         fig.add_trace(go.Scatter(
             x=idx, y=[windows[i].dsr for i in idx], mode="markers", showlegend=False, customdata=cd,
             marker=dict(size=12 if passed else 11, symbol="circle" if passed else "circle-open",
                         color=[s.colors[leader[i]] for i in idx], line=dict(color=surface if passed else None, width=2 if passed else 2.4)),
-            hovertemplate=("<b>%{customdata[0]}</b> · DSR %{customdata[8]}, %{customdata[1]}<br>"
-                           "Realised Sharpe %{customdata[2]} a year; luck alone reaches %{customdata[3]}<br>"
-                           "PSR(0) %{customdata[4]} · largest holding %{customdata[7]}<br>"
-                           "Risk-free %{customdata[5]} · %{customdata[6]} returns<extra></extra>")), row=r, col=1)
-    for rank, (name, symbol) in enumerate(((f"Passes at {conf:.0%}", "circle"), ("Does not pass", "circle-open"))):
+            hovertemplate="<br>".join([
+                "<b>%{customdata[0]}</b>" + language().dot + "%{customdata[1]}",
+                tr("Realised Sharpe %{customdata[2]} a year; luck alone reaches %{customdata[3]}"),
+                tr("PSR(0) %{customdata[4]} · largest holding %{customdata[7]}"),
+                tr("Risk-free %{customdata[5]} · %{customdata[6]} returns")]) + "<extra></extra>"), row=r, col=1)
+    for rank, (name, symbol) in enumerate(((tr("Passes at {confidence}", confidence=number(conf, ".0%")), "circle"),
+                                           (tr("Does not pass"), "circle-open"))):
         fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=name, legendrank=500 + rank,
                                  marker=dict(size=10, symbol=symbol, color=ink2, line=dict(width=2, color=ink2 if symbol.endswith("open") else surface))),
                       row=r, col=1)
     fig.add_annotation(x=n - 0.4, y=conf, xref=f"x{_axis(fig, r)}", yref=f"y{_axis(fig, r)}", xanchor="left", yanchor="middle",
-                       showarrow=False, text=f"{conf:.0%} confidence", font=dict(size=11, color=ink2))
+                       showarrow=False, text=tr("{confidence} confidence", confidence=number(conf, ".0%")),
+                       font=dict(size=11, color=ink2))
     ring_dsr = len(fig.data)
     fig.add_trace(_dsr_ring(go, windows, sel, ink), row=r, col=1)
 
@@ -347,21 +357,24 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
     top_change = 0.0
     for j in range(m):
         d = [float(s.w[i, j] - s.w[prev_of[i], j]) for i in moves]
-        cd = [[windows[i].label, windows[prev_of[i]].label, f"{turnover[i]:.0%}"] for i in moves]
+        cd = [[labels[i], labels[prev_of[i]], tr(number(turnover[i], ".0%"))] for i in moves]
         fig.add_trace(go.Bar(x=moves, y=d, width=BAR, showlegend=False, legendgroup=s.labels[j], name=s.labels[j],
                              marker=dict(color=s.colors[j], line=dict(color=surface, width=1)), customdata=cd,
-                             hovertemplate=("<b>%{fullData.name}</b> %{y:+.1%}<br>%{customdata[0]} against %{customdata[1]}"
-                                            "<br>Change in the whole mix %{customdata[2]}<extra></extra>")), row=r, col=1)
+                             hovertemplate="<br>".join([
+                                 "<b>%{fullData.name}</b> %{y:+.1%}", tr("%{customdata[0]} against %{customdata[1]}"),
+                                 tr("Change in the whole mix %{customdata[2]}")]) + "<extra></extra>"), row=r, col=1)
     if moves:
         ups = [sum(max(0.0, s.w[i, j] - s.w[prev_of[i], j]) for j in range(m)) for i in moves]
         downs = [sum(max(0.0, s.w[prev_of[i], j] - s.w[i, j]) for j in range(m)) for i in moves]
         top_change = max(max(ups), max(downs), 0.05)
         big = moves[int(np.argmax(ups))]
         fig.add_annotation(x=big, y=max(ups), xref=f"x{_axis(fig, r)}", yref=f"y{_axis(fig, r)}", yanchor="bottom",
-                           showarrow=False, text=f"{turnover[big]:.0%} changed", font=dict(size=11, color=ink2))
+                           showarrow=False, text=tr("{share} changed", share=number(turnover[big], ".0%")),
+                           font=dict(size=11, color=ink2))
         avg = float(np.mean([turnover[i] for i in moves]))
         fig.add_annotation(x=n - 0.4, y=0, xref=f"x{_axis(fig, r)}", yref=f"y{_axis(fig, r)}", xanchor="left",
-                           showarrow=False, text=f"average {avg:.0%}", font=dict(size=11, color=ink2))
+                           showarrow=False, text=tr("average {share}", share=number(avg, ".0%")),
+                           font=dict(size=11, color=ink2))
     pulse_range = [-top_change * 1.25, top_change * 1.35]
 
     # ---------------------------------------------------------------- risk-free rate
@@ -370,7 +383,8 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
         fig.add_trace(go.Scatter(x=list(range(n)), y=rf, mode="lines+markers", line=dict(color=ink2, width=1.5),
                                  marker=dict(size=4, color=ink2), fill="tozeroy", fillcolor=_rgba(ink2, 0.12),
                                  customdata=labels, showlegend=False,
-                                 hovertemplate="<b>%{customdata}</b><br>Risk-free rate %{y:.2%}<extra></extra>"), row=r, col=1)
+                                 hovertemplate="<b>%{customdata}</b><br>" + tr("Risk-free rate %{y:.2%}")
+                                 + "<extra></extra>"), row=r, col=1)
 
     # ---------------------------------------------------------------- coverage strip
     r = row["coverage"]
@@ -383,13 +397,14 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
                 xs.append(i)
                 ys.append(s.labels[j])
                 colors.append(s.colors[j] if listed else axis)
-                why = "; ".join(f"{k}: {w.missing[k]}" for k in s.members[j] if k in w.missing)
-                cd.append([w.label, "listed" if listed else f"not listed ({_esc(why)})" if why else "not listed"])
+                why = [msg("{asset}: {reason}", asset=k, reason=w.missing[k]) for k in s.members[j] if k in w.missing]
+                cd.append([labels[i], tr("listed") if listed else
+                           _esc(tr("not listed ({reasons})", reasons=listing(why, "; "))) if why else tr("not listed")])
         if xs:
             fig.add_trace(go.Scatter(x=xs, y=ys, mode="markers", showlegend=False, customdata=cd,
                                      marker=dict(size=8 if listed else 7, symbol="circle" if listed else "circle-open",
                                                  color=colors, line=dict(width=1.6 if not listed else 0)),
-                                     hovertemplate="<b>%{y}</b> · %{customdata[0]}<br>%{customdata[1]}<extra></extra>"),
+                                     hovertemplate="<b>%{y}</b>" + language().dot + "%{customdata[0]}<br>%{customdata[1]}<extra></extra>"),
                           row=r, col=1)
 
     # ---------------------------------------------------------------- journey
@@ -397,9 +412,9 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
     when = {i: _mix(ramp[0], ramp[1], i / max(n - 1, 1)) for i in range(n)}
     sizes = [8 + 14 * _finite(windows[i].dsr) for i in done]
     symbols = ["circle" if windows[i].passes else "circle-open" for i in done]
-    hover = [f"<b>{windows[i].label}</b><br>{_weights_text(s.labels, s.w[i])}<br>DSR {probability(windows[i].dsr)}, "
-             f"{'passes' if windows[i].passes else 'does not pass'}<br>Return {windows[i].expected_return:.1%} · "
-             f"volatility {windows[i].volatility:.1%}" for i in done]
+    hover = ["<br>".join([f"<b>{labels[i]}</b>", _weights_text(s.labels, s.w[i]), _verdict(windows[i]),
+                          tr("Return {mu} · volatility {vol}", mu=number(windows[i].expected_return, ".1%"),
+                             vol=number(windows[i].volatility, ".1%"))]) for i in done]
     ends = [done[0], done[-1]] if len(done) > 1 else [done[0]]
     segments = [(i, i + 1) for i in done if i + 1 < n and windows[i + 1].ok]
     width = {k: 1.0 + 2.6 * k / max(n - 1, 1) for k in range(n)}  # the path thickens towards the latest window
@@ -423,7 +438,7 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
             marker=dict(size=sizes, symbol=symbols, color=[when[i] for i in done], line=dict(width=1.8, color=surface))),
             row=1, col=2)
         fig.add_trace(go.Scatterternary(
-            a=s.w[ends, 0], b=s.w[ends, 1], c=s.w[ends, 2], mode="text", text=[windows[i].label for i in ends],
+            a=s.w[ends, 0], b=s.w[ends, 1], c=s.w[ends, 2], mode="text", text=[labels[i] for i in ends],
             textposition=[place(i) for i in ends], textfont=dict(size=11, color=ink2), hoverinfo="skip", showlegend=False,
             cliponaxis=False),
             row=1, col=2)
@@ -452,7 +467,7 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
             return f"{'top' if w.expected_return >= cy else 'bottom'} {'right' if w.volatility >= cx else 'left'}"
 
         fig.add_trace(go.Scatter(x=[windows[i].volatility for i in ends], y=[windows[i].expected_return for i in ends],
-                                 mode="text", text=[windows[i].label for i in ends], hoverinfo="skip", showlegend=False,
+                                 mode="text", text=[labels[i] for i in ends], hoverinfo="skip", showlegend=False,
                                  textposition=[away(i) for i in ends], textfont=dict(size=11, color=ink2),
                                  cliponaxis=False), row=1, col=2)
         ring_journey = len(fig.data)
@@ -474,16 +489,20 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
         fig.add_trace(go.Scatter(x=[q1, q3], y=[label, label], mode="lines", hoverinfo="skip", showlegend=False,
                                  line=dict(color=_rgba(s.colors[j], 0.30), width=12)), row=3, col=2)
         fig.add_trace(go.Scatter(
-            x=v, y=[label] * len(v), mode="markers", showlegend=False, customdata=[windows[i].label for i in done],
+            x=v, y=[label] * len(v), mode="markers", showlegend=False, customdata=[labels[i] for i in done],
             marker=dict(symbol="line-ns", size=13, color=_rgba(s.colors[j], 0.75), line=dict(width=1.6, color=_rgba(s.colors[j], 0.75))),
-            hovertemplate=f"<b>{_esc(label)}</b> · %{{customdata}}<br>Weight %{{x:.1%}}<extra></extra>"), row=3, col=2)
+            hovertemplate=f"<b>{_esc(label)}</b>{language().dot}%{{customdata}}<br>" + tr("Weight %{x:.1%}") + "<extra></extra>"), row=3, col=2)
         fig.add_trace(go.Scatter(
             x=[avg[j]], y=[label], mode="markers", showlegend=False,
             marker=dict(size=13, color=s.colors[j], line=dict(color=surface, width=2)),
-            hovertemplate=(f"<b>{_esc(label)}</b> · {_esc(s.names[j])}<br>Average weight %{{x:.1%}}<br>"
-                           f"Middle half {q1:.0%} to {q3:.0%} · range {v.min():.0%} to {v.max():.0%}<br>"
-                           f"Largest holding in {led[j]} of {len(done)} windows<extra></extra>")), row=3, col=2)
-    board_ticks = [f"<b>{_esc(lab)}</b><br><span style='font-size:10px;color:{ink2}'>avg {a:.0%} · led {c}</span>"
+            hovertemplate="<br>".join([
+                f"<b>{_esc(label)}</b>{language().dot}{_esc(s.names[j])}", tr("Average weight %{x:.1%}"),
+                tr("Middle half {low} to {high} · range {least} to {most}", low=number(q1, ".0%"),
+                   high=number(q3, ".0%"), least=number(v.min(), ".0%"), most=number(v.max(), ".0%")),
+                tr("Largest holding in {led} of {n} windows", led=int(led[j]), n=len(done))]) + "<extra></extra>"),
+            row=3, col=2)
+    board_ticks = [f"<b>{_esc(lab)}</b><br><span style='font-size:10px;color:{ink2}'>"
+                   + tr("avg {weight} · led {n}", weight=number(a, ".0%"), n=int(c)) + "</span>"
                    for lab, a, c in zip(s.labels, avg, led)]
     ring_board = len(fig.data)
     fig.add_trace(_board_cursor(go, s, windows, sel, ink), row=3, col=2)
@@ -518,10 +537,10 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
     fig.update_yaxes(type="category", categoryorder="array", categoryarray=s.labels, showgrid=False, tickmode="array",
                      tickvals=s.labels, ticktext=board_ticks, tickfont=dict(size=11, color=ink), row=3, col=2)
 
-    # subplot titles: left-aligned, ink
+    # subplot titles: where a line of text starts, ink
     for a in fig.layout.annotations:
         if a.text in titles:
-            a.update(font=dict(size=12.5, color=ink), xanchor="left", x=_title_x(fig, a))
+            a.update(font=dict(size=12.5, color=ink), xanchor="right" if rtl else "left", x=_title_x(fig, a)[rtl])
             if a.text in (titles[0], journey_title):  # the top row's titles sit above the readout line
                 a.update(yshift=HEADER)
 
@@ -532,7 +551,7 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
     bottom_y = getattr(fig.layout, f"yaxis{_axis(fig, row['coverage'])}").domain
     static = list(fig.layout.annotations)
     fig.update_layout(
-        template="none", height=height, font=dict(family=FONT, color=ink, size=12), barmode="relative", bargap=0,
+        template="none", height=height, font=dict(family=font(), color=ink, size=12), barmode="relative", bargap=0,
         paper_bgcolor=surface, plot_bgcolor=surface, hovermode="closest", hoverlabel=hover_bg,
         margin=dict(l=58, r=24, t=78 + HEADER, b=132),
         legend=dict(orientation="h", x=0, xanchor="left", y=1 + (34 + HEADER) / plot_h, yanchor="bottom", traceorder="normal",
@@ -557,7 +576,7 @@ def atlas_plotly(result: RollingResult, *, dark: bool = False, highlight: int | 
             updatemenus=[dict(
                 type="buttons", direction="left", showactive=False, x=x0, y=0, xanchor="left", yanchor="top",
                 pad=dict(t=56, r=8), bgcolor=surface, bordercolor=axis, font=dict(size=11, color=ink),
-                buttons=[dict(label="▶ Play", method="animate",
+                buttons=[dict(label=tr("▶ Play"), method="animate",
                               args=[None, dict(frame=dict(duration=850, redraw=True), transition=dict(duration=0),
                                                mode="immediate", fromcurrent=False)]),
                          dict(label="❚❚", method="animate", args=[[None], dict(frame=dict(duration=0, redraw=False),
@@ -577,21 +596,26 @@ def _axis(fig, row: int, col: int = 1) -> str:
     return name[len("xaxis"):]
 
 
-def _title_x(fig, annotation) -> float:
-    """The left edge of the subplot whose title ``annotation`` is (titles start centred over their subplot)."""
+def _title_x(fig, annotation) -> tuple[float, float]:
+    """The edges of the subplot whose title ``annotation`` is (titles start centred over their subplot)."""
     layout = fig.layout
     keys = layout.to_plotly_json()
     domains = [getattr(layout, k).domain for k in keys if k.startswith("xaxis")]
     if "ternary" in keys:
         domains.append(layout.ternary.domain.x)
-    best, dist = annotation.x, 1e9
+    best, dist = (annotation.x, annotation.x), 1e9
     for d in domains:
         if d is None:
             continue
         gap = abs((d[0] + d[1]) / 2 - annotation.x)
         if gap < dist:
-            best, dist = d[0], gap
+            best, dist = (d[0], d[1]), gap
     return best
+
+
+def _marked(s: _Series, i: int, j: int) -> str:
+    """The label of one asset beside its mark: a square in its colour, its name and its weight."""
+    return f"<span style='color:{s.colors[j]}'>■</span> {_esc(s.labels[j])} {tr(number(s.w[i, j], '.0%'))}"
 
 
 def _band(i: int, y0: float, y1: float, ink: str) -> dict:
@@ -601,14 +625,15 @@ def _band(i: int, y0: float, y1: float, ink: str) -> dict:
 
 def _readout(s: _Series, windows: Sequence[WindowResult], i: int, ink: str, ink2: str) -> dict:
     w = windows[i]
+    label = _esc(tr(w.label))
     if w.ok:
-        verdict = "passes" if w.passes else "does not pass"
-        text = (f"<b>{_esc(w.label)}</b>   {_weights_text(s.labels, s.w[i])}   ·   "
-                f"DSR {probability(w.dsr)}, {verdict}")
+        gap = "   –   " if language().native_digits else "   ·   "
+        text = f"<b>{label}</b>   {_weights_text(s.labels, s.w[i])}{gap}{_verdict(w)}"
     else:
-        text = f"<b>{_esc(w.label)}</b>   not computed: {_esc(w.error or '')}"
+        text = f"<b>{label}</b>   {_esc(tr('not computed: {reason}', reason=w.error))}"
     # its own line under the river's title, so it never runs into the title on a narrow screen
-    return dict(text=text, xref="x domain", yref="y domain", x=0, y=1.0, xanchor="left", yanchor="bottom",
+    rtl = language().rtl
+    return dict(text=text, xref="x domain", yref="y domain", x=int(rtl), y=1.0, xanchor="right" if rtl else "left", yanchor="bottom",
                 yshift=4, showarrow=False, font=dict(size=12, color=ink), name="readout")
 
 
@@ -653,59 +678,60 @@ def atlas_html(result: RollingResult, *, title: str | None = None, plotlyjs: str
     import plotly.offline as po
 
     def div(dark: bool) -> str:
-        fig = atlas_plotly(result, dark=dark)
+        fig = set_chart(atlas_plotly(result, dark=dark))
         # auto_play off: Plotly would otherwise start the animation on load, without redrawing the bars
         return fig.to_html(full_html=False, include_plotlyjs=False, div_id=f"atlas-{'dark' if dark else 'light'}",
-                           config=CONFIG, auto_play=False)
+                           config=chart_config(CONFIG), auto_play=False)
 
     lib = (f'<script src="https://cdn.plot.ly/plotly-{po.get_plotlyjs_version()}.min.js" charset="utf-8"></script>'
            if plotlyjs == "cdn" else f"<script>{po.get_plotlyjs()}</script>")
     s = result.settings
-    title = title or "Maximum-DSR portfolio through time"
+    title = title or tr("Maximum-DSR portfolio through time")
     rows = []
     turnover = result.turnover()
     for w, ch in zip(result.windows, turnover):
-        weights = " · ".join(f"{_esc(k)} {w.weights.get(k, 0.0):.1%}" for k in result.assets
-                             if abs(w.weights.get(k, 0.0)) >= TINY) if w.ok else _esc(w.error or "")
+        weights = dotted(f"{_esc(k)} {tr(number(w.weights.get(k, 0.0), '.1%'))}" for k in result.assets
+                             if abs(w.weights.get(k, 0.0)) >= TINY) if w.ok else _esc(tr(w.error))
+        passes = tr("yes") if w.passes else tr("no")
         rows.append(
-            f"<tr><td>{_esc(w.label)}</td><td class='l'>{weights}</td>"
-            f"<td>{probability(w.dsr) if w.ok else ''}</td><td>{('yes' if w.passes else 'no') if w.ok else ''}</td>"
+            f"<tr><td>{_esc(tr(w.label))}</td><td class='l'>{weights}</td>"
+            f"<td>{tr(probability(w.dsr)) if w.ok else ''}</td><td>{passes if w.ok else ''}</td>"
             f"<td>{_num(w.sharpe) if w.ok else ''}</td><td>{_num(w.sr0) if w.ok else ''}</td>"
-            f"<td>{w.rf:.2%}</td><td>{'' if ch is None else f'{ch:.0%}'}</td>"
-            f"<td class='l'>{_esc(', '.join(w.missing))}</td></tr>")
-    warn = "".join(f"<li>{_esc(x)}</li>" for x in result.warnings)
-    sub = (f"{', '.join(_esc(a) for a in result.assets)}. {s.years:g}-year windows, {s.step:g} year apart, back "
-           f"{s.depth:g} years; risk-free rate: {_esc(result.rf_source)}. {_esc(result.summary())}.")
-    return f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{_esc(title)}</title><style>{_CSS}
-.only-dark {{ display:none; }}
-@media (prefers-color-scheme: dark) {{ :root:where(:not([data-theme="light"])) .only-dark {{ display:block; }}
-  :root:where(:not([data-theme="light"])) .only-light {{ display:none; }} }}
-:root[data-theme="dark"] .only-dark {{ display:block; }} :root[data-theme="dark"] .only-light {{ display:none; }}
-:root[data-theme="light"] .only-dark {{ display:none; }} :root[data-theme="light"] .only-light {{ display:block; }}
-</style>{lib}</head>
-<body><main>
-<div class="theme">Theme: <span id="theme-label">auto</span>
-<button onclick="efrontierSetTheme('auto')">Auto</button><button onclick="efrontierSetTheme('light')">Light</button><button onclick="efrontierSetTheme('dark')">Dark</button></div>
-<h1>{_esc(title)}</h1>
-<p class="sub">{sub}</p>{EXPLAIN_NOTE}
+            f"<td>{tr(number(w.rf, '.2%'))}</td><td>{'' if ch is None else tr(number(ch, '.0%'))}</td>"
+            f"<td class='l'>{_esc(tr(listing(w.missing)))}</td></tr>")
+    warn = "".join(f"<li>{_esc(tr(x))}</li>" for x in result.warnings)
+    sub = _esc(tr("{assets}. {years}-year windows, {step} year apart, back {depth} years; risk-free rate: {source}. "
+                  "{summary}.", assets=listing(result.assets), years=number(s.years, "g"), step=number(s.step, "g"),
+                  depth=number(s.depth, "g"), source=result.rf_source, summary=result.summary()))
+    heads = "".join(f'<th{side}>{x}</th>' for x, side in (
+        (tr("Window"), ""), (tr("Weights"), ' class="l"'), (tr("DSR"), ""), (tr("Passes"), ""), (tr("Sharpe"), ""),
+        (tr("Luck alone"), ""), (tr("Risk-free"), ""), (tr("Change"), ""), (tr("Not listed"), ' class="l"')))
+    style = _CSS + """
+.only-dark { display:none; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .only-dark { display:block; }
+  :root:where(:not([data-theme="light"])) .only-light { display:none; } }
+:root[data-theme="dark"] .only-dark { display:block; } :root[data-theme="dark"] .only-light { display:none; }
+:root[data-theme="light"] .only-dark { display:none; } :root[data-theme="light"] .only-light { display:block; }
+"""
+    note = tr("Each window's weights are the best mix in hindsight over that window, not a forecast. A filled DSR "
+              "head means the mix's Sharpe ratio beats what the same search reaches on luck alone, at the stated "
+              "confidence.")
+    return f"""{page_head(title, style, lib)}
+<p class="sub">{sub}</p>{explain_note()}
 <div class="card only-light">{div(False)}</div>
 <div class="card only-dark">{div(True)}</div>
-<p class="note">Each window's weights are the best mix in hindsight over that window, not a forecast. A filled DSR head
-means the mix's Sharpe ratio beats what the same search reaches on luck alone, at the stated confidence.</p>
-{f'<h2>Warnings</h2><ul class="warn">{warn}</ul>' if warn else ''}
-<h2>Every window</h2>
-<div class="card scroll"><table><tr><th>Window</th><th class="l">Weights</th><th>DSR</th><th>Passes</th>
-<th>Sharpe</th><th>Luck alone</th><th>Risk-free</th><th>Change</th><th class="l">Not listed</th></tr>
+<p class="note">{note}</p>
+{f'<h2>{tr("Warnings")}</h2><ul class="warn">{warn}</ul>' if warn else ''}
+<h2>{tr("Every window")}</h2>
+<div class="card scroll"><table><tr>{heads}</tr>
 {''.join(rows)}</table></div>
-<footer>Made with efrontier. Returns and Sharpe ratios are annualised; the DSR is a probability.</footer>
+<footer>{tr("Made with efrontier. Returns and Sharpe ratios are annualised; the DSR is a probability.")}</footer>
 </main>
 <script>
 function efrontierSetTheme(mode) {{
   const root = document.documentElement;
   if (mode === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', mode);
-  document.getElementById('theme-label').textContent = mode;
+  document.getElementById('theme-label').textContent = (window.efrontierThemes || {{}})[mode] || mode;
   for (const id of ['atlas-light', 'atlas-dark']) {{
     const el = document.getElementById(id);
     if (el && el.offsetParent !== null && window.Plotly) Plotly.Plots.resize(el);

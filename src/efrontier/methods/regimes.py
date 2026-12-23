@@ -30,22 +30,14 @@ import numpy as np
 import pandas as pd
 
 from ..errors import InputError
+from ..i18n import N_, listing, msg, number
 from .common import (
-    DAYS,
-    per_year,
-    MarketData,
-    MethodResult,
-    costs_vector,
-    gain_test,
-    growth_frame,
-    metrics,
-    month_ends,
-    schedule,
-    simulate,
+    DAYS, MarketData, MethodResult, costs_vector, gain_test, growth_frame, metrics, month_ends, per_year, points,
+    schedule, simulate,
 )
 
 KEY = "regimes"
-TITLE = "Jump-model regimes"
+TITLE = N_("Jump-model regimes")
 
 
 @dataclass
@@ -127,7 +119,7 @@ def fit_jump_model(z: np.ndarray, penalty: float, n_init: int = 4, max_iter: int
     z = np.asarray(z, dtype=float)
     t_count = len(z)
     if t_count < 20:
-        raise InputError("a jump model needs at least 20 days of features")
+        raise InputError(msg("a jump model needs at least 20 days of features"))
     rng = np.random.default_rng(seed)
     starts = [(z[:, 0] < np.median(z[:, 0])).astype(np.int8)]
     for _ in range(max(0, n_init - 1)):
@@ -238,19 +230,19 @@ def run(market: MarketData, settings: RegimeSettings | None = None, weights: dic
     excess = rets.sub(market.rf.reindex(rets.index).fillna(0.0), axis=0)
     first = rets.index[0] + pd.DateOffset(days=round(settings.min_train_years * 365.25 + 40))
     if first >= rets.index[-1] - pd.DateOffset(months=6):
-        raise InputError(f"regimes need at least {settings.min_train_years + 0.5:g} years of shared prices; "
-                         f"these assets share {len(rets) / DAYS:.1f}")
+        raise InputError(msg("regimes need at least {years} years of shared prices; these assets share {shared}",
+                             years=number(settings.min_train_years + 0.5, "g"), shared=number(len(rets) / DAYS, ".1f")))
     masks, penalties = {}, {}
     for i, a in enumerate(assets):
         if progress:
-            progress(f"regimes of {a} ({i + 1} of {len(assets)})")
+            progress(msg("regimes of {asset} ({i} of {n})", asset=a, i=i + 1, n=len(assets)))
         masks[a], penalties[a] = asset_regimes(excess[a], settings, first)
     states = pd.DataFrame(masks).dropna()
     if len(states) < 60:
-        raise InputError("too few days after the training period to test the regimes")
+        raise InputError(msg("too few days after the training period to test the regimes"))
     w = np.array([float((weights or {}).get(a, 1.0 / len(assets) if weights is None else 0.0)) for a in assets])
     if w.sum() <= 0:
-        raise InputError("the base portfolio has no weight")
+        raise InputError(msg("the base portfolio has no weight"))
     w = w / w.sum()
     test = rets.loc[states.index[0]:]
     rf = market.rf.reindex(test.index).fillna(0.0)
@@ -268,7 +260,7 @@ def run(market: MarketData, settings: RegimeSettings | None = None, weights: dic
     start = max(overlay.targets.index[0], base.targets.index[0])
     o_net, b_net = overlay.net.loc[start:], base.net.loc[start:]
     strategies = {k: metrics(n, rf, bt) for k, n, bt in
-                  (("Regime overlay", o_net, overlay), ("Base portfolio", b_net, base))}
+                  ((N_("Regime overlay"), o_net, overlay), (N_("Base portfolio"), b_net, base))}
     gain = gain_test(o_net, b_net, settings.trials)
     rows = []
     for i, a in enumerate(assets):
@@ -294,16 +286,19 @@ def run(market: MarketData, settings: RegimeSettings | None = None, weights: dic
     diff = (so.get("cagr") or 0.0) - (sb.get("cagr") or 0.0)
     bear_now = [r["asset"] for r in rows if r["regime"] == "bear"]
     headline = {
-        "value": diff, "unit": "points a year", "label": "Growth over the base portfolio",
-        "text": f"{diff * 100:+.2f} points a year; worst drawdown {so.get('max_drawdown', 0) or 0:.0%} against "
-                f"{sb.get('max_drawdown', 0) or 0:.0%}",
-        "detail": ("bearish now: " + ", ".join(bear_now)) if bear_now else "every asset is in its bull regime",
+        "value": diff, "unit": "points a year", "label": msg("Growth over the base portfolio"),
+        "text": msg("{points} points a year; worst drawdown {drawdown} against {base}", points=points(diff),
+                    drawdown=number(so.get("max_drawdown", 0) or 0, ".0%"),
+                    base=number(sb.get("max_drawdown", 0) or 0, ".0%")),
+        "detail": msg("bearish now: {assets}", assets=listing(bear_now)) if bear_now else
+        msg("every asset is in its bull regime"),
     }
     return MethodResult(
         KEY, TITLE, tuple(assets), dict(market.names), start.date(), test.index[-1].date(),
         {**asdict(settings), "base_weights": {a: float(x) for a, x in zip(assets, w)}},
         strategies, growth_frame({"Regime overlay": o_net, "Base portfolio": b_net}), headline, gain,
         tables={"assets": table}, extras={"states": mask.loc[start:], "penalties": penalties},
-        notes=[*market.notes, "The base weights are held throughout; when they come from a frontier fitted on the same "
-               "history they use hindsight, so compare the two columns rather than the absolute numbers."],
+        notes=[*market.notes, msg("The base weights are held throughout; when they come from a frontier fitted on "
+                                  "the same history they use hindsight, so compare the two columns rather than the "
+                                  "absolute numbers.")],
         rf_source=market.rf_source)

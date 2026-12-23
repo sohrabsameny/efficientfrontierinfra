@@ -32,6 +32,7 @@ from datetime import date
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from ..errors import EfrontierError, InputError
+from ..i18n import N_, Name, listing, msg, number, reason
 from . import (audit, causal, conformal, costs, dfl, diversity, entropy, goals, hrp, reference, regimes, shrinkage,
                signatures, taxloss)
 from .common import MarketData, MethodResult, load_market
@@ -73,74 +74,74 @@ class Method:
 METHODS: dict[str, Method] = {
     "regimes": Method(
         "regimes", regimes.TITLE, regimes, regimes.RegimeSettings, "method_regimes", ":material/swap_vert:",
-        "Steps out of an asset while a statistical jump model labels its regime bearish.",
+        N_("Steps out of an asset while a statistical jump model labels its regime bearish."),
         (("Shu, Yu and Mulvey 2024", "https://doi.org/10.1057/s41260-024-00376-x"),
          ("Nystrup et al. 2020", "https://doi.org/10.1016/j.eswa.2020.113307"),
          ("Li et al. 2025", "https://doi.org/10.3390/math13172837"))),
     "taxloss": Method(
         "taxloss", taxloss.TITLE, taxloss, taxloss.TaxSettings, "method_taxloss", ":material/receipt_long:",
-        "Sells tax lots standing at a loss for a tax credit and buys the assets back.",
+        N_("Sells tax lots standing at a loss for a tax credit and buys the assets back."),
         (("Chaudhuri, Burnham and Lo 2020", "https://doi.org/10.1080/0015198x.2020.1760064"),
          ("Khang, Paradise and Dickson 2021", "https://doi.org/10.1080/0015198x.2021.1963187"))),
     "costs": Method(
         "costs", costs.TITLE, costs, costs.CostSettings, "method_costs", ":material/payments:",
-        "Re-optimises monthly from the drifted weights and charges itself for every trade.",
+        N_("Re-optimises monthly from the drifted weights and charges itself for every trade."),
         (("Ledoit and Wolf 2025", "https://doi.org/10.1016/j.qref.2025.101962"),)),
     "dfl": Method(
         "dfl", dfl.TITLE, dfl, dfl.DFLSettings, "method_dfl", ":material/model_training:",
-        "Fits return forecasts by the cost of the portfolio decisions they lead to.",
+        N_("Fits return forecasts by the cost of the portfolio decisions they lead to."),
         (("Butler and Kwon 2023", "https://doi.org/10.1080/14697688.2022.2162432"),
          ("Costa and Iyengar 2023", "https://doi.org/10.1080/14697688.2023.2236148"))),
     "diversity": Method(
         "diversity", diversity.TITLE, diversity, diversity.DiversitySettings, "method_diversity",
         ":material/donut_large:",
-        "Holds mu^p of a buy-and-hold mix and rebalances to it, from stochastic portfolio theory.",
+        N_("Holds mu^p of a buy-and-hold mix and rebalances to it, from stochastic portfolio theory."),
         (("Fernholz 2002", "https://doi.org/10.1007/978-1-4757-3699-1"),
          ("Vervuurt and Karatzas 2015", "https://doi.org/10.1007/s10436-015-0263-3"))),
     "signatures": Method(
         "signatures", signatures.TITLE, signatures, signatures.SignatureSettings, "method_signatures",
         ":material/gesture:",
-        "Tilts the portfolio linearly in the signature (iterated integrals) of the recent price path.",
+        N_("Tilts the portfolio linearly in the signature (iterated integrals) of the recent price path."),
         (("Cuchiero and Möller 2025", "https://doi.org/10.1137/24m1700223"),
          ("Noguer i Alonso 2026", "https://doi.org/10.48550/arXiv.2608.02355"))),
     "entropy": Method(
         "entropy", entropy.TITLE, entropy, entropy.EntropySettings, "method_entropy", ":material/visibility:",
-        "Reweights past scenarios until they agree with a view, then trades mean against tail loss.",
+        N_("Reweights past scenarios until they agree with a view, then trades mean against tail loss."),
         (("Meucci 2008", "https://doi.org/10.48550/arXiv.1012.2848"),
          ("Sebastian and Gebbie 2019", "https://doi.org/10.48550/arXiv.1910.05555"))),
     "conformal": Method(
         "conformal", conformal.TITLE, conformal, conformal.ConformalSettings, "method_conformal", ":material/shield:",
-        "Protects against a worst case whose size is calibrated on its own past forecast errors.",
+        N_("Protects against a worst case whose size is calibrated on its own past forecast errors."),
         (("Chenreddy and Delage 2024", "https://doi.org/10.48550/arXiv.2403.04670"),
          ("Ryan 2026", "https://doi.org/10.48550/arXiv.2608.01494"))),
     "shrinkage": Method(
         "shrinkage", shrinkage.TITLE, shrinkage, shrinkage.ShrinkageSettings, "method_shrinkage", ":material/compress:",
-        "Minimum variance on a covariance matrix whose eigenvalues are each corrected separately.",
+        N_("Minimum variance on a covariance matrix whose eigenvalues are each corrected separately."),
         (("Ledoit and Wolf 2022", "https://doi.org/10.3150/20-BEJ1315"),
          ("Ledoit and Wolf 2017", "https://doi.org/10.1093/rfs/hhx052"))),
     "hrp": Method(
         "hrp", hrp.TITLE, hrp, hrp.HRPSettings, "method_hrp", ":material/account_tree:",
-        "Splits capital down a tree of similar assets, with a dial from risk parity to minimum variance.",
+        N_("Splits capital down a tree of similar assets, with a dial from risk parity to minimum variance."),
         (("López de Prado 2016", "https://doi.org/10.3905/jpm.2016.42.4.059"),
          ("Cotton 2024", "https://doi.org/10.48550/arXiv.2411.05807"),
          ("Trucíos 2026", "https://doi.org/10.1007/s00181-026-02900-x"))),
     "causal": Method(
         "causal", causal.TITLE, causal, causal.CausalSettings, "method_causal", ":material/hub:",
-        "Learns which assets lead which, and optimises on the covariance those links imply.",
+        N_("Learns which assets lead which, and optimises on the covariance those links imply."),
         (("Muthu 2026", "https://doi.org/10.48550/arXiv.2611.39911"),
          ("Rodriguez Dominguez 2025", "https://doi.org/10.48550/arXiv.2507.23138"))),
     "goals": Method(
         "goals", goals.TITLE, goals, goals.GoalSettings, "method_goals", ":material/flag:",
-        "Changes the mix each year to make reaching an amount by a date as likely as possible.",
+        N_("Changes the mix each year to make reaching an amount by a date as likely as possible."),
         (("Das et al. 2019", "https://doi.org/10.1007/s10287-019-00351-7"),)),
     "reference": Method(
         "reference", reference.TITLE, reference, reference.ReferenceSettings, "method_reference", ":material/anchor:",
-        "Holds a simple reference mix and spends one budget of active risk across everything at once.",
+        N_("Holds a simple reference mix and spends one budget of active risk across everything at once."),
         (("Thinking Ahead Institute 2025",
           "https://www.thinkingaheadinstitute.org/content/uploads/2025/04/FF-TAI_AOPS24_ClosingReport_v4.pdf"),)),
     "audit": Method(
         "audit", audit.TITLE, audit, audit.AuditSettings, "method_audit", ":material/fact_check:",
-        "Counts every strategy tried on these pages and asks whether the best one is more than luck.",
+        N_("Counts every strategy tried on these pages and asks whether the best one is more than luck."),
         (("Bailey et al. 2016", "https://doi.org/10.21314/JCF.2016.322"),
          ("Bailey and López de Prado 2014", "https://doi.org/10.3905/jpm.2014.40.5.094"),
          ("McLean and Pontiff 2016", "https://doi.org/10.1111/jofi.12365"))),
@@ -154,34 +155,36 @@ def base_weights(result) -> tuple[dict[str, float], str]:
     """The base portfolio of a frontier run: its maximum-DSR mix, else maximum Sharpe, else minimum
     variance; equal weight when that mix sells short (the methods hold long positions)."""
     assets = list(result.inputs.assets)
-    for portfolio, label in ((getattr(result.dsr, "best", None), "maximum-DSR portfolio"),
-                             (result.frontier.tangency, "maximum-Sharpe portfolio"),
-                             (result.frontier.gmv, "minimum-variance portfolio")):
+    for portfolio, label in ((getattr(result.dsr, "best", None), msg("maximum-DSR portfolio")),
+                             (result.frontier.tangency, msg("maximum-Sharpe portfolio")),
+                             (result.frontier.gmv, msg("minimum-variance portfolio"))):
         if portfolio is not None and (portfolio.weights >= -1e-9).all():
             return {a: max(float(w), 0.0) for a, w in zip(assets, portfolio.weights)}, label
-    return {a: 1.0 / len(assets) for a in assets}, "equal weight (the frontier portfolios sell short)"
+    return {a: 1.0 / len(assets) for a in assets}, msg("equal weight (the frontier portfolios sell short)")
 
 
 def make_settings(key: str, overrides: Mapping[str, Any] | None = None):
     """Method ``key``'s settings with ``overrides`` applied. Text values (from the command line) are converted:
     lists as ``"0.5,0,-0.5"``, mappings as ``"SPY:50,AGG:20"``, booleans as true/false and ``none`` for nothing."""
     if key not in METHODS:
-        raise InputError(f"no method '{key}'; choose one of {', '.join(ORDER)}")
+        raise InputError(msg("no method '{key}'; choose one of {choices}", key=key, choices=listing(ORDER)))
     method = METHODS[key]
     if overrides is not None and not isinstance(overrides, Mapping):
-        raise InputError(f"the settings of {key} must be an object of name: value")
+        raise InputError(msg("the settings of {key} must be an object of name: value", key=key))
     hints = get_type_hints(method.settings)
     names = [f.name for f in fields(method.settings)]
     values = {}
     for name, raw in (overrides or {}).items():
         if name not in names:
-            raise InputError(f"{method.title} has no setting '{name}'; it has {', '.join(names)}")
+            raise InputError(msg("{method} has no setting '{name}'; it has {names}", method=method.title, name=name,
+                                 names=listing(names)))
         values[name] = _coerce(hints[name], raw, f"{key}.{name}")
     for name, v in values.items():
         lo, hi = BOUNDS.get(name, (-math.inf, math.inf))
         items = v.values() if isinstance(v, Mapping) else v if isinstance(v, tuple) else [] if v is None else [v]
         if any(isinstance(x, (int, float)) and not isinstance(x, bool) and not lo <= x <= hi for x in items):
-            raise InputError(f"{key}.{name} must be between {lo:g} and {hi:g}")
+            raise InputError(msg("{key}.{name} must be between {low} and {high}", key=key, name=name,
+                                 low=number(lo, "g"), high=number(hi, "g")))
     return replace(method.settings(), **values)
 
 
@@ -198,13 +201,13 @@ def _coerce(tp, raw, label: str):
             if isinstance(raw, (list, tuple)) else [raw]
         items = [x for x in items if not (isinstance(x, str) and not x.strip())]
         if len(items) > MAX_LIST:
-            raise InputError(f"{label} may list at most {MAX_LIST} values")
+            raise InputError(msg("{label} may list at most {n} values", label=label, n=MAX_LIST))
         return tuple(_coerce(args[0] if args else float, x, label) for x in items)
     if empty:
-        raise InputError(f"{label} needs a value")
+        raise InputError(msg("{label} needs a value", label=label))
     if origin is Literal:
         if raw not in args:
-            raise InputError(f"{label} must be one of {', '.join(map(str, args))}")
+            raise InputError(msg("{label} must be one of {choices}", label=label, choices=listing(args)))
         return raw
     if tp is dict or origin is dict:
         pairs = raw.items() if isinstance(raw, Mapping) else \
@@ -212,7 +215,7 @@ def _coerce(tp, raw, label: str):
         out = {}
         for k, v in pairs:
             if len(out) >= 500:
-                raise InputError(f"{label} has too many entries")
+                raise InputError(msg("{label} has too many entries", label=label))
             out[str(k).strip()] = _coerce(float, v, f"{label}.{k}")
         return out
     if tp is bool:
@@ -223,19 +226,19 @@ def _coerce(tp, raw, label: str):
             return True
         if text in ("false", "0", "no", "off"):
             return False
-        raise InputError(f"{label} must be true or false, not '{raw}'")
+        raise InputError(msg("{label} must be true or false, not '{value}'", label=label, value=raw))
     if tp in (int, float):
         if isinstance(raw, bool):
-            raise InputError(f"{label} must be a number, not '{raw}'")
+            raise InputError(msg("{label} must be a number, not '{value}'", label=label, value=raw))
         try:
             v = float(raw)
         except (TypeError, ValueError):
-            raise InputError(f"{label} must be a number, not '{raw}'") from None
+            raise InputError(msg("{label} must be a number, not '{value}'", label=label, value=raw)) from None
         if not math.isfinite(v):
-            raise InputError(f"{label} must be a finite number")
+            raise InputError(msg("{label} must be a finite number", label=label))
         if tp is int:
             if not v.is_integer():
-                raise InputError(f"{label} must be a whole number, not '{raw}'")
+                raise InputError(msg("{label} must be a whole number, not '{value}'", label=label, value=raw))
             return int(v)
         return v
     if tp is str:
@@ -279,13 +282,13 @@ def _check_weights(weights: Mapping[str, float] | None, assets) -> None:
         return
     unknown = [k for k in weights if k not in assets]
     if unknown:
-        raise InputError(f"the base weights name {', '.join(unknown)}, which "
-                         f"{'is' if len(unknown) == 1 else 'are'} not among the assets ({', '.join(assets)})")
+        raise InputError(msg("the base weights name {names}, which {n|is|are} not among the assets ({assets})",
+                             names=listing(unknown), n=len(unknown), assets=listing(assets)))
     bad = [k for k, w in weights.items() if not (isinstance(w, (int, float)) and math.isfinite(w) and w >= 0)]
     if bad:
-        raise InputError(f"base weights must be zero or more: {', '.join(bad)}")
+        raise InputError(msg("base weights must be zero or more: {names}", names=listing(bad)))
     if sum(weights.values()) <= 0:
-        raise InputError("the base weights add up to zero")
+        raise InputError(msg("the base weights add up to zero"))
 
 
 def run_method(key: str, config, workspace, settings=None, weights: dict | None = None, end: date | None = None,
@@ -294,7 +297,7 @@ def run_method(key: str, config, workspace, settings=None, weights: dict | None 
     """Run one method on ``config``'s assets (prices loaded unless ``market`` is given). ``results`` are finished
     runs of the other methods for the audit to judge; without them it runs the others itself."""
     if key not in METHODS:
-        raise InputError(f"no method '{key}'; choose one of {', '.join(ORDER)}")
+        raise InputError(msg("no method '{key}'; choose one of {choices}", key=key, choices=listing(ORDER)))
     method = METHODS[key]
     s = settings or method.settings()
     data = market.since(s.years) if market is not None else \
@@ -329,7 +332,8 @@ class SummaryResult:
             if k in self.results:
                 out.append(self.results[k].summary())
             elif k in self.errors:
-                out.append(f"{METHODS[k].title}: not computed ({self.errors[k]})")
+                out.append(msg("{method}: not computed ({reason})", method=Name(METHODS[k].title),
+                               reason=self.errors[k]))
         return out
 
 
@@ -344,10 +348,10 @@ def run_all(config, workspace, weights: dict | None = None, settings: dict | Non
     _check_weights(weights, market.assets)
     for i, k in enumerate(ORDER):
         if progress:
-            progress(f"{METHODS[k].title} ({i + 1} of {len(ORDER)})")
+            progress(msg("{method} ({i} of {n})", method=Name(METHODS[k].title), i=i + 1, n=len(ORDER)))
         try:
             out.results[k] = run_method(k, config, workspace, chosen[k], weights, market=market, progress=None,
                                         results=out.results)
         except EfrontierError as exc:
-            out.errors[k] = str(exc)
+            out.errors[k] = reason(exc)
     return out

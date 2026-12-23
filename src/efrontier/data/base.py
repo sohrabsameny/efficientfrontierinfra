@@ -15,6 +15,7 @@ from datetime import date, datetime, timezone
 import pandas as pd
 
 from ..errors import DataUnavailableError
+from ..i18n import msg
 
 
 @dataclass
@@ -99,7 +100,8 @@ class DataSource(ABC):
 
 def require_data(series: PriceSeries, provider: str, symbol: str) -> PriceSeries:
     if series.prices.empty:
-        raise DataUnavailableError(f"{provider} returned no prices for '{symbol}'")
+        raise DataUnavailableError(msg("{provider} returned no prices for '{symbol}'", provider=provider,
+                                       symbol=symbol))
     return series
 
 

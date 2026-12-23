@@ -27,22 +27,15 @@ import numpy as np
 import pandas as pd
 
 from ..errors import InputError
+from ..i18n import N_, msg, number
 from .common import (
-    MarketData,
-    MethodResult,
-    clip_to_bounds,
-    costs_vector,
-    gain_test,
-    growth_frame,
-    metrics,
-    month_ends,
-    schedule,
-    simulate,
+    MarketData, MethodResult, clip_to_bounds, costs_vector, gain_test, growth_frame, metrics, month_ends, points,
+    schedule, sharpe_text, simulate,
 )
 
 KEY = "signatures"
-TITLE = "Signature portfolios"
-FEATURES = ("move", "time area", "convexity", "lead-lag area")
+TITLE = N_("Signature portfolios")
+FEATURES = (N_("move"), N_("time area"), N_("convexity"), N_("lead-lag area"))
 
 
 @dataclass
@@ -107,8 +100,9 @@ def run(market: MarketData, settings: SignatureSettings | None = None, weights: 
     ppos = {d: i for i, d in enumerate(prices.index)}
     dates = [d for d in month_ends(rets.index) if ppos[d] >= s.lookback]
     if len(dates) < s.min_train_months + 6:
-        raise InputError(f"signature portfolios need about {(s.min_train_months + 6) / 12 + s.lookback / 252:.0f} "
-                         f"years of shared prices; these assets share {len(rets) / 252:.1f}")
+        raise InputError(msg("signature portfolios need about {years} years of shared prices; these assets share "
+                             "{shared}", years=number((s.min_train_months + 6) / 12 + s.lookback / 252, ".0f"),
+                             shared=number(len(rets) / 252, ".1f")))
     base = np.array([float((weights or {}).get(a, 1.0 / n if weights is None else 0.0)) for a in assets])
     base = clip_to_bounds(base / base.sum() if base.sum() > 0 else np.full(n, 1.0 / n), market.constraints)
     feats, ys = [], []
@@ -117,7 +111,7 @@ def run(market: MarketData, settings: SignatureSettings | None = None, weights: 
         feats.append(_standardise(asset_features(logp[i - s.lookback:i + 1])))
         if k + 1 < len(dates):
             ys.append(prices.loc[dates[k + 1]].to_numpy(dtype=float) / prices.loc[d].to_numpy(dtype=float) - 1.0)
-    variants = {"Signature (levels 1 and 2)": list(range(len(FEATURES))), "Move only (level 1)": [0]}
+    variants = {N_("Signature (levels 1 and 2)"): list(range(len(FEATURES))), N_("Move only (level 1)"): [0]}
     decisions = {name: {} for name in variants}
     decisions["Base portfolio"] = {}
     thetas: dict[str, np.ndarray] = {}
@@ -125,7 +119,7 @@ def run(market: MarketData, settings: SignatureSettings | None = None, weights: 
     for k in range(first, len(dates)):
         if (k - first) % s.refit_months == 0:
             if progress:
-                progress(f"fitting the signature policy on {k} months")
+                progress(msg("fitting the signature policy on {n} months", n=k))
             for name, cols in variants.items():
                 thetas[name] = fit_policy([f[:, cols] for f in feats[:k]], ys[:k], base, s.risk_aversion, s.ridge)
         for name, cols in variants.items():
@@ -143,9 +137,10 @@ def run(market: MarketData, settings: SignatureSettings | None = None, weights: 
     a, b, m = strategies[main], strategies["Base portfolio"], strategies["Move only (level 1)"]
     diff = (a.get("cagr") or 0.0) - (b.get("cagr") or 0.0)
     headline = {
-        "value": diff, "unit": "points a year", "label": "Growth over the base portfolio",
-        "text": f"{diff * 100:+.2f} points a year; Sharpe {a.get('sharpe') or 0:.2f} against {b.get('sharpe') or 0:.2f}",
-        "detail": f"move only (level 1): {((m.get('cagr') or 0) - (b.get('cagr') or 0)) * 100:+.2f} points a year",
+        "value": diff, "unit": "points a year", "label": msg("Growth over the base portfolio"),
+        "text": sharpe_text(a, b),
+        "detail": msg("move only (level 1): {points} points a year",
+                      points=points((m.get("cagr") or 0) - (b.get("cagr") or 0))),
     }
     coef = pd.DataFrame({"feature": list(FEATURES), "levels 1 and 2": thetas[main],
                          "level 1 only": [thetas["Move only (level 1)"][0], None, None, None]})

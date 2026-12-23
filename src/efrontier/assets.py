@@ -44,6 +44,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from .data import PROVIDERS
 from .data.cache import _atomic_write
 from .errors import InputError
+from .i18n import N_, listing, msg, reason
 
 ASSET_CLASSES = ("equity", "etf", "index", "fund", "bond", "commodity", "fx", "crypto", "real_estate", "other")
 KEY_PATTERN = r"^[A-Za-z0-9^][A-Za-z0-9._\-=^+]{0,39}$"
@@ -55,20 +56,20 @@ AssetClass = Literal["equity", "etf", "index", "fund", "bond", "commodity", "fx"
 CATEGORIES = ("equities", "bonds", "real_estate", "commodities", "crypto", "currencies", "other")
 Category = Literal["equities", "bonds", "real_estate", "commodities", "crypto", "currencies", "other"]
 CATEGORY_LABELS = {
-    "equities": "Equities",
-    "bonds": "Bonds and cash",
-    "real_estate": "Real estate",
-    "commodities": "Commodities",
-    "crypto": "Crypto",
-    "currencies": "Currencies",
-    "other": "Other",
+    "equities": N_("Equities"),
+    "bonds": N_("Bonds and cash"),
+    "real_estate": N_("Real estate"),
+    "commodities": N_("Commodities"),
+    "crypto": N_("Crypto"),
+    "currencies": N_("Currencies"),
+    "other": N_("Other"),
 }
 #: The category an asset class implies; ETFs, funds and indices can hold anything, so they name theirs.
 CLASS_CATEGORY = {"equity": "equities", "bond": "bonds", "commodity": "commodities", "crypto": "crypto",
                   "fx": "currencies", "real_estate": "real_estate"}
-TYPE_LABELS = {"equity": "Stock", "etf": "ETF", "fund": "Fund", "index": "Index", "bond": "Bond",
-               "commodity": "Commodity", "fx": "Currency pair", "crypto": "Crypto", "real_estate": "Real estate",
-               "other": "Other"}
+TYPE_LABELS = {"equity": N_("Stock"), "etf": N_("ETF"), "fund": N_("Fund"), "index": N_("Index"), "bond": N_("Bond"),
+               "commodity": N_("Commodity"), "fx": N_("Currency pair"), "crypto": N_("Crypto"), "real_estate": N_("Real estate"),
+               "other": N_("Other")}
 
 
 def category_for(asset_class: str) -> str:
@@ -112,17 +113,17 @@ class AssetSpec(BaseModel):
     def instrument_type(self) -> str:
         """What kind of instrument this is: Stock, ETF, Futures, FRED series, Synthetic, Your data..."""
         if self.provider == "synthetic":
-            return "Synthetic"
+            return N_("Synthetic")
         if self.provider in ("csv", "manual"):
-            return "Your data"
+            return N_("Your data")
         if self.provider == "fred":
-            return "FRED series"
+            return N_("FRED series")
         if self.asset_class == "crypto" or self.provider in ("coingecko", "binance"):
-            return "Crypto"
+            return N_("Crypto")
         if self.provider == "yahoo" and self.symbol.upper().endswith("=F"):
-            return "Futures"
+            return N_("Futures")
         if self.provider == "yahoo" and self.symbol.startswith("^"):
-            return "Index"
+            return N_("Index")
         return TYPE_LABELS.get(self.asset_class, "Other")
 
     @property
@@ -228,13 +229,15 @@ class AssetRegistry:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            raise InputError(f"cannot read asset registry {self.path}: {exc}") from exc
+            raise InputError(msg("cannot read asset registry {path}: {reason}", path=self.path,
+                                 reason=reason(exc))) from exc
         out: dict[str, AssetSpec] = {}
         for key, item in (raw.get("assets") or {}).items():
             try:
                 out[key] = AssetSpec.model_validate(item)
             except ValidationError as exc:
-                raise InputError(f"invalid registry entry '{key}' in {self.path}: {exc}") from exc
+                raise InputError(msg("invalid registry entry '{key}' in {path}: {reason}", key=key, path=self.path,
+                                     reason=reason(exc))) from exc
         return out
 
     def _write_user(self, assets: dict[str, AssetSpec]) -> None:
@@ -287,7 +290,8 @@ class AssetRegistry:
             if existing.provider == spec.provider and existing.symbol == spec.symbol:
                 return existing
             raise InputError(
-                f"asset key '{spec.key}' already exists ({existing.source_ref}); choose another key or overwrite"
+                msg("asset key '{key}' already exists ({source}); choose another key or overwrite", key=spec.key,
+                    source=existing.source_ref)
             )
         stamped = spec.model_copy(update={"added_at": spec.added_at or datetime.now(timezone.utc).isoformat()})
         if stamped.origin in ("builtin", "catalogue", "inline"):
@@ -345,7 +349,7 @@ def parse_reference(ref: Any) -> AssetReference:
     if isinstance(ref, str):
         text = ref.strip()
         if not text:
-            raise InputError("empty asset reference")
+            raise InputError(msg("empty asset reference"))
         prefix, sep, rest = text.partition(":")
         if sep and prefix.lower() in PROVIDERS and rest:
             provider = prefix.lower()
@@ -362,15 +366,16 @@ def parse_reference(ref: Any) -> AssetReference:
             try:
                 return AssetReference(ref, "explicit", spec=AssetSpec.model_validate(data))
             except ValidationError as exc:
-                raise InputError(f"invalid asset definition {ref!r}: {exc}") from exc
+                raise InputError(msg("invalid asset definition {ref}: {reason}", ref=repr(ref),
+                                     reason=reason(exc))) from exc
         if "query" in ref:
             extra = set(ref) - {"query", "key"}
             if extra:
-                raise InputError(f"unexpected fields in query reference: {', '.join(sorted(extra))}")
+                raise InputError(msg("unexpected fields in query reference: {names}", names=listing(sorted(extra))))
             key = ref.get("key")
             if key is not None and not re.match(KEY_PATTERN, str(key)):
-                raise InputError(f"invalid asset key '{key}'")
+                raise InputError(msg("invalid asset key '{key}'", key=key))
             return AssetReference(ref, "query", text=str(ref["query"]), key=key)
         if "ref" in ref:
             return AssetReference(ref, "lookup", text=str(ref["ref"]))
-    raise InputError(f"cannot interpret asset reference {ref!r}")
+    raise InputError(msg("cannot interpret asset reference {ref}", ref=repr(ref)))

@@ -26,12 +26,13 @@ import numpy as np
 import pandas as pd
 from scipy.stats import chi2
 
+from ..i18n import N_, msg, number
 from ..optimize.qp import _cvxpy
 from .common import MarketData, MethodResult, decision_dates, policy_result, shrunk_covariance, weights_table
 from .solver import MeanVariance, _factor
 
 KEY = "conformal"
-TITLE = "Conformal robust optimisation"
+TITLE = N_("Conformal robust optimisation")
 HORIZON = 21
 
 
@@ -109,7 +110,7 @@ def run(market: MarketData, settings: ConformalSettings | None = None, weights: 
             scores.append(math.sqrt(max(float((y - m) @ np.linalg.pinv(c) @ (y - m)), 0.0)))  # known at date k
     normal = math.sqrt(chi2.ppf(s.coverage, n))
     robust, plain = Robust(market.constraints), MeanVariance(market.constraints)
-    names = ("Conformal set", "Normal-theory set", "No protection")
+    names = (N_("Conformal set"), N_("Normal-theory set"), N_("No protection"))
     decisions = {k: {} for k in names}
     last = {k: np.full(n, 1.0 / n) for k in names}
     rows = []
@@ -129,7 +130,8 @@ def run(market: MarketData, settings: ConformalSettings | None = None, weights: 
         "average_radius": [float(seen["radius"].mean()), normal], "months": len(seen)})
     a, b = coverage["covered"]
     return policy_result(
-        KEY, TITLE, market, asdict(s), decisions, names[0], names[1], 1, "Growth over the normal-theory set",
-        f"the conformal set held {a:.0%} of months and the normal one {b:.0%}, against a target of {s.coverage:.0%}",
+        KEY, TITLE, market, asdict(s), decisions, names[0], names[1], 1, msg("Growth over the normal-theory set"),
+        msg("the conformal set held {conformal} of months and the normal one {normal}, against a target of {target}",
+            conformal=number(a, ".0%"), normal=number(b, ".0%"), target=number(s.coverage, ".0%")),
         s.cost_bp, tables={"coverage": coverage, "weights": weights_table(assets, market.names, last)},
         extras={"radii": radii.set_index("date")})

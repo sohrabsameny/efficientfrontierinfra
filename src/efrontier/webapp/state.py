@@ -20,18 +20,19 @@ from typing import Callable, Mapping
 
 import streamlit as st
 
+from efrontier import dsr
 from efrontier.config import parse_config
 from efrontier.data import BASE_CURRENCIES
 from efrontier.data.base import DataSource
 from efrontier.data.fx import latest_cash_rate
 from efrontier.glossary import tip
+from efrontier.i18n import number, tr
 from efrontier.llm.providers import LLMProvider, make_provider
 from efrontier.pipeline import RunResult, Workspace, run
 
 MODE = os.environ.get("EFRONTIER_APP_MODE", "public").strip().lower()
 PUBLIC = MODE != "local"
 PAGES_DIR = Path(__file__).resolve().parent / "app_pages"
-DOCS_DIR = Path(__file__).resolve().parent.parent / "docs"
 DEFAULT_ASSETS = ("SPY", "AGG", "GLD", "BTC")
 ASSET_CLASSES = ["equity", "etf", "index", "fund", "bond", "commodity", "fx", "crypto", "real_estate", "other"]
 
@@ -104,12 +105,12 @@ def currency_picker() -> str:
     risk-free rate can follow it."""
     st.session_state["set_ccy"] = chosen_currency()
     return st.selectbox(
-        "Base currency", list(BASE_CURRENCIES), key="set_ccy", persist_state="session", width=260,
-        format_func=lambda c: f"{c} · {BASE_CURRENCIES[c]}", on_change=_currency_changed,
-        help=tip("base_currency", "Every price is converted to this currency at the exchange rate of its day, so "
-                                  "returns and risk are those of an investor who counts in it. Changing it also sets "
-                                  "the fixed risk-free rate to that currency's latest short-term rate. The rates are "
-                                  "on the Exchange rates page."))
+        tr("Base currency"), list(BASE_CURRENCIES), key="set_ccy", persist_state="session", width=260,
+        format_func=lambda c: f"{c} · {tr(BASE_CURRENCIES[c])}", on_change=_currency_changed,
+        help=tip("base_currency", tr("Every price is converted to this currency at the exchange rate of its day, so "
+                                     "returns and risk are those of an investor who counts in it. Changing it also "
+                                     "sets the fixed risk-free rate to that currency's latest short-term rate. The "
+                                     "rates are on the Exchange rates page.")))
 
 
 def queue_asset(key: str) -> None:
@@ -125,17 +126,26 @@ def take_queued_assets() -> list[str]:
 
 def privacy_note() -> str:
     if PUBLIC:
-        return (
-            "Assets and data you add live only in this browser session, in memory on the server; nothing is "
-            "saved, and reloading the page or closing the tab clears them. Export them on the Your assets page "
-            "to keep them."
-        )
-    return f"Local mode: your registry, data and price cache are kept in {workspace().home}."
+        return tr("Assets and data you add live only in this browser session, in memory on the server; nothing is "
+                  "saved, and reloading the page or closing the tab clears them. Export them on the Your assets page "
+                  "to keep them.")
+    return tr("Local mode: your registry, data and price cache are kept in {folder}.", folder=str(workspace().home))
+
+
+def dark_mode() -> bool:
+    try:
+        return st.context.theme.type == "dark"
+    except Exception:  # noqa: BLE001 - older runtimes or no context
+        return False
 
 
 def pct(value: float | None, digits: int = 2) -> str:
-    return "n/a" if value is None else f"{value:.{digits}%}"
+    return tr("n/a") if value is None else tr(number(value, f".{digits}%"))
 
 
 def num(value: float | None, digits: int = 2) -> str:
-    return "n/a" if value is None else f"{value:.{digits}f}"
+    return tr("n/a") if value is None else tr(number(value, f".{digits}f"))
+
+
+def probability(value: float | None) -> str:
+    return tr(dsr.probability(value))

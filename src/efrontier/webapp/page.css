@@ -1,0 +1,62 @@
+/* The language switch in the header. Neither it nor the page's script takes up room among the elements of the page. */
+.st-key-page_language, :has(> .st-key-efrontier_language) { position: absolute; }
+.st-key-efrontier_language { position: fixed; top: .75rem; inset-inline-end: 3.75rem; width: 7.25rem; z-index: 999990; }
+.st-key-efrontier_language [data-testid=stSelectbox] div:has(> input) { min-height: 0; }
+
+/* Chinese, Arabic and Persian do not slant a word to stress it. */
+html:not([lang|=en]) .stApp em { font-style: normal; font-weight: 600; }
+
+/* The big figures: one height for all of them, and room for the longer words of Arabic and Persian. */
+html[lang|=zh] [data-testid=stMetricValue] { line-height: 1.25; }
+html[dir=rtl] [data-testid=stMetricValue] { font-size: 1.75rem; }
+/* ---------------------------------------------------------------- languages written from right to left */
+html[dir=rtl] .stApp { direction: rtl; }
+html[dir=rtl] :is([data-testid=stMarkdownContainer], [data-testid=stCaptionContainer], [data-testid=stHeading], [data-testid=stText],
+  [data-testid=stTooltipContent], [data-testid=stAlertContentInfo], [data-testid=stAlertContentWarning]) { text-align: right; }
+html[dir=rtl] :is(.katex, .katex-display, code, pre, [data-testid=stDataFrame], [data-testid=stPlotlyChart], .react-aria-DateField,
+  textarea) { direction: ltr; }
+html[dir=rtl] code { unicode-bidi: isolate; }
+html[dir=rtl] :is(pre, pre code) { text-align: left; }
+html[dir=rtl] [data-testid=stMarkdownContainer] :is(ol, ul) { text-align: right; }
+html[dir=rtl] [data-testid=stMarkdownContainer] :is(ol, ul) > li { margin: .2em 1.15em .2em 0; padding: 0 .3em 0 0; }
+html[lang=fa] [data-testid=stMarkdownContainer] ol { list-style-type: persian; }
+html[dir=rtl] .react-aria-DateField [role=group] { justify-content: flex-end; }
+html[dir=rtl] .react-aria-DateField [role=spinbutton] { unicode-bidi: isolate; }
+html[dir=rtl] :is(button:is([slot=previous], [slot=next]) svg, [data-testid=stExpander] summary [data-testid=stIconMaterial]) { scale: -1 1; }
+html[dir=rtl] [data-testid=stTabsScrollRight] { left: 0; right: auto; scale: -1 1; }
+html[dir=rtl] [data-item-hl][dir=ltr] { justify-content: safe flex-end; }
+/* The bar at the top, and the menu of a phone: it slides in from the side where lines begin. */
+html[dir=rtl] [data-testid=stToolbar] > div > div:last-child { margin: 0 auto 0 1rem; }
+html[dir=rtl] div:has(> [data-testid=stExpandSidebarButton]) { margin: 0 1rem 0 0; }
+html[dir=rtl] .stApp:has([data-testid=stExpandSidebarButton]) [data-testid=stSidebar] { transform: translateX(300px) !important; }
+html[dir=rtl] .stApp:not(:has([data-testid=stExpandSidebarButton])) [data-testid=stSidebar] { box-shadow: 32px 0 32px 32px rgb(0 0 0 / .16); }
+html[dir=rtl] :is([data-testid=stExpandSidebarButton], [data-testid=stSidebarCollapseButton]) [data-testid=stIconMaterial] { scale: -1 1; }
+html[dir=rtl] .stTooltipIcon { margin-inline-start: .4rem; }
+html[dir=rtl] .stTooltipIcon svg { scale: -1 1; }  /* ؟ */
+/* The knob of a switch that is on, and the coloured part of a slider. */
+html[dir=rtl] [data-testid=stCheckbox]:has([role=switch]) label[data-selected=true] > div:first-of-type > div { transform: translateX(-16px); }
+html[dir=rtl] [data-testid=stSlider] [data-orientation] [data-orientation] > div:first-child { scale: -1 1; }
+html[dir=rtl] [data-testid=stMultiSelect] [data-tag] > button { margin-left: 0; margin-right: .4rem; }
+html[dir=rtl] [role=listbox] { direction: rtl !important; }
+html[dir=rtl] [data-testid=stMultiSelectTagsContainer] { mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent) !important; }
+html[dir=rtl] button[data-variant=segmented_control] { margin: 0 0 0 -1px; }
+html[dir=rtl] button[data-variant=segmented_control]:first-of-type { border-radius: 0 .5rem .5rem 0; }
+html[dir=rtl] button[data-variant=segmented_control]:last-of-type { border-radius: .5rem 0 0 .5rem; margin: 0; }
+/* Numbers that Streamlit writes itself: a small font draws them as Persian digits. */
+html[lang=fa] :is([data-testid=stSlider] p, [data-testid=stNumberInput] input, .react-aria-DateField, .gdg-input[inputmode=numeric]) {
+  font-family: "efrontier digits", "Source Sans", sans-serif; }
+html[dir=rtl] .gdg-input[inputmode=numeric] { direction: ltr; text-align: right; }
+
+/* The tables of display.py. page.js gives the colours of the page: --efrontier-ground and --efrontier-ink. */
+.efrontier-table { --line: color-mix(in srgb, var(--efrontier-ink) 14%, var(--efrontier-ground)); border: 1px solid var(--line); border-radius: .5rem;
+  overflow: auto; max-height: 26rem; font-size: .875rem; }
+.efrontier-table table { border-collapse: separate; border-spacing: 0; width: 100%; margin: 0; }
+.efrontier-table :is(th, td) { padding: .4rem .65rem; text-align: start; border: 0 solid var(--line); border-bottom-width: 1px; white-space: nowrap; background: var(--efrontier-ground); }
+.efrontier-table th { position: sticky; top: 0; z-index: 2; font-weight: 400; cursor: pointer;
+  background: color-mix(in srgb, var(--efrontier-ink) 3%, var(--efrontier-ground)); color: color-mix(in srgb, var(--efrontier-ink) 65%, var(--efrontier-ground)); }
+.efrontier-table th[aria-sort=ascending]::after { content: " ↑"; } .efrontier-table th[aria-sort=descending]::after { content: " ↓"; }
+.efrontier-table :is(th, td):first-child { position: sticky; inset-inline-start: 0; z-index: 1; }
+.efrontier-table th:first-child { z-index: 3; }
+.efrontier-table tr:last-child td { border-bottom-width: 0; }
+.efrontier-bar { display: inline-block; width: 5rem; height: .4rem; border-radius: .2rem; background: rgb(128 128 128 / .25); vertical-align: middle; }
+.efrontier-bar > span { display: block; height: 100%; border-radius: inherit; background: #257de0; }

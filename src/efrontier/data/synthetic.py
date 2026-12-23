@@ -50,6 +50,7 @@ import numpy as np
 import pandas as pd
 
 from ..errors import DataUnavailableError, InputError
+from ..i18n import day, listing, msg, number
 from .base import DataSource, PriceSeries, require_data, utc_today
 
 NAME = "synthetic"
@@ -127,12 +128,14 @@ class Note:
         y = (pd.Series(yields, dtype=float).dropna().sort_index() / 100.0)
         start = pd.Timestamp(self.base)
         if y.empty or y.index[0] > start:
-            first = y.index[0].date().isoformat() if not y.empty else "never"
-            raise DataUnavailableError(f"synthetic: the {self.years}-year Treasury yield ({self.symbol}) starts on "
-                                       f"{first}, after the base date {self.base.isoformat()}")
+            first = day(y.index[0]) if not y.empty else msg("never")
+            raise DataUnavailableError(msg("synthetic: the {years}-year Treasury yield ({symbol}) starts on {first}, "
+                                           "after the base date {date}", years=self.years, symbol=self.symbol,
+                                           first=first, date=day(self.base)))
         end = min(pd.Timestamp(last), y.index[-1])
         if end < start:
-            raise DataUnavailableError(f"synthetic: no Treasury yields after the base date {self.base.isoformat()}")
+            raise DataUnavailableError(msg("synthetic: no Treasury yields after the base date {date}",
+                                           date=day(self.base)))
         days = pd.bdate_range(start, end)
         daily = y.reindex(y.index.union(pd.date_range(start, end))).ffill()  # the latest yield on each date
         starts = [start]
@@ -158,30 +161,31 @@ def parse_symbol(symbol: str, today: date | None = None) -> Compound | Note:
     note = NOTE.match(text)
     m = note or SYMBOL.match(text)
     if not m:
-        raise InputError(f"'{symbol}' is not a synthetic symbol; write compound:<rate>%:<YYYY-MM-DD>, optionally "
-                         "followed by :<provider>:<symbol> (for example compound:12%:2000-08-30:yahoo:GC=F), or "
-                         "note:<rate>%:<years>y:<YYYY-MM-DD> (for example note:6%:2y:2000-08-30)")
+        raise InputError(msg("'{symbol}' is not a synthetic symbol; write compound:<rate>%:<YYYY-MM-DD>, optionally "
+                             "followed by :<provider>:<symbol> (for example compound:12%:2000-08-30:yahoo:GC=F), or "
+                             "note:<rate>%:<years>y:<YYYY-MM-DD> (for example note:6%:2y:2000-08-30)", symbol=symbol))
     rate = float(m["rate"])
     if not MIN_RATE <= rate <= MAX_RATE:
-        raise InputError(f"the growth rate must lie between {MIN_RATE:g}% and {MAX_RATE:g}% a year")
+        raise InputError(msg("the growth rate must lie between {low}% and {high}% a year", low=number(MIN_RATE, "g"),
+                             high=number(MAX_RATE, "g")))
     try:
         base = date.fromisoformat(m["base"])
     except ValueError:
-        raise InputError(f"'{m['base']}' is not a valid date") from None
+        raise InputError(msg("'{base}' is not a valid date", base=m['base'])) from None
     if base > (today or utc_today()):
-        raise InputError(f"the base date {base.isoformat()} is in the future")
+        raise InputError(msg("the base date {date} is in the future", date=day(base)))
     if note:
         years = int(note["years"])
         if years not in TREASURY:
-            raise InputError(f"a note's maturity must be one of {', '.join(f'{y}y' for y in TREASURY)} (the Treasury "
-                             f"maturities on FRED), not {years}y")
+            raise InputError(msg("a note's maturity must be one of {choices} (the Treasury maturities on FRED), not "
+                                 "{years}y", choices=listing(f'{y}y' for y in TREASURY), years=years))
         if rate < 0:
-            raise InputError("a note's rate must be zero or more")
+            raise InputError(msg("a note's rate must be zero or more"))
         return Note(rate / 100.0, years, base)
     provider = m["provider"].lower() if m["provider"] else None
     if provider is not None and provider not in UNDERLYING_PROVIDERS:
-        raise InputError(f"the underlying of a synthetic asset must come from {', '.join(UNDERLYING_PROVIDERS)}, "
-                         f"not '{provider}'")
+        raise InputError(msg("the underlying of a synthetic asset must come from {names}, not '{provider}'",
+                             names=listing(UNDERLYING_PROVIDERS), provider=provider))
     return Compound(rate / 100.0, base, provider, m["symbol"] if provider else None)
 
 
@@ -206,12 +210,14 @@ class SyntheticSource(DataSource):
         first = max(start, spec.base) if start is not None else spec.base
         last = end or utc_today()
         if last < first:
-            raise DataUnavailableError(f"synthetic: '{symbol}' starts on {spec.base.isoformat()}, after the window")
+            raise DataUnavailableError(msg("synthetic: '{symbol}' starts on {date}, after the window", symbol=symbol,
+                                           date=day(spec.base)))
         meta = {"provider": NAME, "rate": spec.rate, "base_date": spec.base.isoformat(), "formula": spec.describe()}
         if isinstance(spec, Note):
             source = self.sources.get("fred")
             if source is None:
-                raise InputError(f"the data source 'fred' for the synthetic asset '{symbol}' is not available here")
+                raise InputError(msg("the data source 'fred' for the synthetic asset '{symbol}' is not available here",
+                                     symbol=symbol))
             # The whole history from the base date: each note's purchase yield must be known.
             if self.cache is not None and source.cacheable:
                 yields = self.cache.get(source, spec.symbol, spec.base - timedelta(days=10), last)
@@ -227,7 +233,8 @@ class SyntheticSource(DataSource):
         else:
             source = self.sources.get(spec.provider)
             if source is None:
-                raise InputError(f"the data source '{spec.provider}' for the synthetic asset '{symbol}' is not available here")
+                raise InputError(msg("the data source '{provider}' for the synthetic asset '{symbol}' is not "
+                                     "available here", provider=spec.provider, symbol=symbol))
             if self.cache is not None and source.cacheable:
                 under = self.cache.get(source, spec.symbol, first, last)
             else:
